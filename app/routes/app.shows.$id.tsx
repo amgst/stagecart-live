@@ -114,17 +114,32 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     if (intent !== "create") throw new Response("Bad request", { status: 400 });
     const title = str(form.get("title")).trim();
     if (!title) return { error: "Give the show a title." };
-    const stream = await createStream();
-    const show = await db.show.create({
-      data: {
-        shop: session.shop,
-        title,
-        description: str(form.get("description")).trim(),
-        scheduledAt: parseSchedule(),
-        ...stream,
-      },
-    });
-    return redirect(`/app/shows/${show.id}`);
+    let stream;
+    try {
+      stream = await createStream();
+    } catch (err) {
+      console.error("Could not create stream", err);
+      return {
+        error: `Couldn't create the live stream: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+    let showId: string;
+    try {
+      const show = await db.show.create({
+        data: {
+          shop: session.shop,
+          title,
+          description: str(form.get("description")).trim(),
+          scheduledAt: parseSchedule(),
+          ...stream,
+        },
+      });
+      showId = show.id;
+    } catch (err) {
+      console.error("Could not save show", err);
+      return { error: "Couldn't save the show. Check the database connection." };
+    }
+    return redirect(`/app/shows/${showId}`);
   }
 
   const show = await db.show.findFirst({
