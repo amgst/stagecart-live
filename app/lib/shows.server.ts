@@ -151,6 +151,9 @@ export function publicShow(show: ShowWithProducts) {
     scheduledAt: show.scheduledAt?.toISOString() ?? null,
     startedAt: show.startedAt?.toISOString() ?? null,
     playbackUrl,
+    // Only sent when the video itself is.
+    previewUrl: playbackUrl ? show.previewUrl : null,
+    hlsUrl: playbackUrl && show.provider === "video" ? show.hlsUrl : null,
     posterUrl: show.coverUrl || show.posterUrl,
     buttonText: show.buttonText || null,
     pinnedProductId: show.pinnedProductId,

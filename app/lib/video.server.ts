@@ -13,7 +13,12 @@ type AdminGraphql = (
 export type ShopVideo = {
   id: string;
   name: string;
+  /** Full-quality MP4, up to 1080p: the fallback when adaptive streaming can't play. */
   url: string;
+  /** Small MP4 (about 480p) for the silent card previews. */
+  previewUrl: string | null;
+  /** Adaptive (HLS) playlist: starts fast, then sharpens to the best quality the connection allows. */
+  hlsUrl: string | null;
   posterUrl: string | null;
   durationSeconds: number | null;
 };
@@ -30,7 +35,7 @@ const VIDEOS_QUERY = `#graphql
           fileStatus
           duration
           preview { image { url } }
-          sources { url mimeType format height }
+          sources { url mimeType format width height }
         }
       }
       pageInfo { hasNextPage endCursor }
@@ -42,6 +47,7 @@ type VideoSource = {
   url: string;
   mimeType: string;
   format: string;
+  width?: number;
   height: number;
 };
 
@@ -55,20 +61,30 @@ type VideoNode = {
   sources?: VideoSource[];
 };
 
+// "1080p" means the short side, so a portrait 1080x1920 video counts as 1080p.
+const shortSide = (s: VideoSource) => Math.min(s.width || s.height, s.height);
+
 /**
- * Picks the best URL to play: the sharpest MP4 up to 1080p (plays natively
- * everywhere), otherwise the HLS playlist.
+ * Picks the URLs to play from a Shopify video's sources:
+ * - url: the sharpest MP4 up to 1080p (plays natively everywhere)
+ * - previewUrl: the smallest MP4 that still looks sharp on a card (360p+)
+ * - hlsUrl: the adaptive playlist, if there is one
  */
-export function pickSource(sources: VideoSource[]): string | null {
+export function pickSources(sources: VideoSource[]) {
   const mp4 = sources
     .filter((s) => s.mimeType === "video/mp4" || s.format === "mp4")
-    .sort((a, b) => b.height - a.height);
-  const best = mp4.find((s) => s.height <= 1080) ?? mp4[mp4.length - 1];
-  if (best) return best.url;
+    .sort((a, b) => shortSide(a) - shortSide(b));
   const hls = sources.find(
     (s) => s.format === "m3u8" || s.mimeType.toLowerCase().includes("mpegurl"),
   );
-  return hls?.url ?? null;
+  const full = [...mp4].reverse().find((s) => shortSide(s) <= 1080) ?? mp4[0];
+  const preview = mp4.find((s) => shortSide(s) >= 360) ?? mp4[mp4.length - 1];
+  return {
+    url: full?.url ?? hls?.url ?? null,
+    previewUrl: preview?.url ?? null,
+    hlsUrl: hls?.url ?? null,
+    allUrls: sources.map((s) => s.url),
+  };
 }
 
 /** The shop's ready-to-play videos from Shopify Files, newest first. */
@@ -91,12 +107,14 @@ export async function listShopVideos(
   const videos: ShopVideo[] = [];
   for (const node of files.nodes) {
     if (!node.id || node.fileStatus !== "READY") continue;
-    const url = pickSource(node.sources ?? []);
+    const { url, previewUrl, hlsUrl } = pickSources(node.sources ?? []);
     if (!url) continue;
     videos.push({
       id: node.id,
       name: node.filename || node.alt || "Untitled video",
       url,
+      previewUrl,
+      hlsUrl,
       posterUrl: node.preview?.image?.url ?? null,
       durationSeconds: node.duration ? Math.round(node.duration / 1000) : null,
     });
@@ -201,4 +219,44 @@ export async function listShopImages(
     images,
     nextCursor: files.pageInfo.hasNextPage ? files.pageInfo.endCursor : null,
   };
+}
+
+/**
+ * Videos added before Stagecart stored a preview and an adaptive stream only
+ * have one MP4 link (and portrait videos got a small one). This finds their
+ * Shopify file by that link and fills in the better sources. Videos it can't
+ * match (pasted links, deleted files) are marked so they aren't looked up again.
+ */
+export async function upgradeVideoSources(
+  graphql: AdminGraphql,
+  shows: { id: string; playbackUrl: string }[],
+  save: (id: string, data: { playbackUrl?: string; previewUrl: string; hlsUrl: string | null }) => Promise<unknown>,
+) {
+  if (shows.length === 0) return;
+  const pending = new Map(shows.map((s) => [s.playbackUrl, s.id]));
+  let after: string | null = null;
+  for (let page = 0; page < 5 && pending.size > 0; page++) {
+    const res = await graphql(VIDEOS_QUERY, { variables: { after } });
+    const body = (await res.json()) as {
+      data?: { files: { nodes: VideoNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
+    };
+    const files = body.data?.files;
+    if (!files) break;
+    for (const node of files.nodes) {
+      if (node.fileStatus !== "READY" || !node.sources?.length) continue;
+      const picked = pickSources(node.sources);
+      const match = picked.allUrls.find((u) => pending.has(u));
+      if (!match || !picked.url) continue;
+      await save(pending.get(match)!, {
+        playbackUrl: picked.url,
+        previewUrl: picked.previewUrl ?? picked.url,
+        hlsUrl: picked.hlsUrl,
+      });
+      pending.delete(match);
+    }
+    if (!files.pageInfo.hasNextPage) break;
+    after = files.pageInfo.endCursor;
+  }
+  // Not a Shopify file we can find: use the one link everywhere.
+  for (const [url, id] of pending) await save(id, { previewUrl: url, hlsUrl: null });
 }

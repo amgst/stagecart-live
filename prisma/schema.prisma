@@ -54,6 +54,9 @@ model Show {
   streamKey        String?
   // Video file URL (MP4 or HLS) for "video" shows; HLS stream URL for live shows
   playbackUrl      String?
+  // Small MP4 for card previews, and the adaptive (HLS) stream for full-screen playback.
+  previewUrl       String?
+  hlsUrl           String?
   // Preview image from the video file; coverUrl is the merchant's own cover, if chosen.
   posterUrl        String?
   coverUrl         String?

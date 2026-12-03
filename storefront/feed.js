@@ -50,10 +50,37 @@
     }
   }
 
+  function noop() {}
+
+  function isShopifyImage(url) {
+    return /cdn\.shopify\.com|\/cdn\/shop\/|\/s\/files\//.test(url);
+  }
+
+  /** A Shopify CDN image resized to `width` pixels; other images are left alone. */
   function sized(url, width) {
     if (!url) return null;
     if (url.indexOf("//") === 0) url = "https:" + url;
+    if (!isShopifyImage(url)) return url;
     return url + (url.indexOf("?") > -1 ? "&" : "?") + "width=" + width;
+  }
+
+  function srcset(url, widths) {
+    if (!url || !isShopifyImage(url)) return null;
+    return widths.map(function (w) { return sized(url, w) + " " + w + "w"; }).join(", ");
+  }
+
+  /** Shoppers who asked to save data, or on a slow connection, get posters instead of previews. */
+  function slowConnection() {
+    var c = navigator.connection;
+    return !!c && (c.saveData === true || /(^|-)[23]g$/.test(c.effectiveType || ""));
+  }
+
+  var nativeHls = null;
+  function canPlayHlsNatively() {
+    if (nativeHls === null) {
+      nativeHls = !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
+    }
+    return nativeHls;
   }
 
   function isHls(url) {
@@ -112,6 +139,7 @@
     this.product = root.dataset.product || "";
     this.limit = root.dataset.limit || "12";
     this.playlist = (root.dataset.playlist || "").trim();
+    this.previewSeconds = Math.min(Math.max(Number(root.dataset.previewSeconds) || 4, 1), 15);
     this.previews = root.dataset.previews === "true";
     this.designMode = root.dataset.designMode === "true";
     this.sid = sessionId();
@@ -201,7 +229,15 @@
     var t = this.t;
     var first = video.products[0];
     var poster = video.posterUrl
-      ? el("img", { class: "scf__poster", src: video.posterUrl, alt: "", loading: "lazy" })
+      ? el("img", {
+          class: "scf__poster",
+          src: sized(video.posterUrl, 540),
+          srcset: srcset(video.posterUrl, [360, 540, 720]),
+          sizes: "(max-width: 749px) 50vw, 360px",
+          alt: "",
+          loading: "lazy",
+          decoding: "async",
+        })
       : null;
     var showInfo = this.root.dataset.info !== "false";
     var card = el(
@@ -213,6 +249,8 @@
         "data-video": String(i),
         "aria-label": video.title,
         onclick: function () { self.open(i, card); },
+        // Fetch the streaming library while the shopper is about to tap.
+        onpointerenter: function () { self.warmUp(); },
       },
       [
         poster,
@@ -397,38 +435,98 @@
     }
   };
 
-  /** Silent looping previews for cards in view (MP4 only; HLS needs a library). */
+  /**
+   * Silent previews on cards: a short loop of each video's first few seconds,
+   * from its small preview file, so the page stays fast. Only cards on screen
+   * play, a few at a time, and only once the page has finished loading.
+   * Shoppers on slow or data-saving connections see the posters instead.
+   */
   Feed.prototype.startPreviews = function () {
     if (!("IntersectionObserver" in window)) return;
     if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (slowConnection()) return;
+    if (this.previewObserver) this.previewObserver.disconnect();
     var self = this;
+    var seconds = this.previewSeconds;
+    var phone = window.matchMedia && window.matchMedia("(max-width: 749px)").matches;
+    var strip = this.root.dataset.layout === "strip";
+    var max = strip ? (phone ? 3 : 8) : phone ? 2 : 4;
+    var visible = [];
+
+    var previewFor = function (card) {
+      var preview = card.querySelector(".scf__preview");
+      if (preview) return preview;
+      var video = self.videos[Number(card.dataset.video)];
+      var src = video.previewUrl || video.playbackUrl;
+      if (!src || isHls(src)) return null;
+      preview = el("video", {
+        class: "scf__preview",
+        muted: true,
+        loop: true,
+        playsinline: true,
+        preload: "auto",
+        disablepictureinpicture: true,
+        "aria-hidden": "true",
+      });
+      preview.muted = true;
+      // Loop only the opening seconds: less to download, and it reads as a teaser.
+      preview.addEventListener("timeupdate", function () {
+        if (preview.currentTime >= seconds) preview.currentTime = 0;
+      });
+      preview.src = src;
+      card.insertBefore(preview, card.firstChild);
+      return preview;
+    };
+
+    var update = function () {
+      if (self.isOpen) return;
+      var playing = 0;
+      self.cards.forEach(function (card) {
+        var on = playing < max && visible.indexOf(card) > -1;
+        var preview = on ? previewFor(card) : card.querySelector(".scf__preview");
+        if (!preview) return;
+        if (on) {
+          playing++;
+          var p = preview.play();
+          if (p && p.catch) p.catch(noop);
+        } else {
+          preview.pause();
+        }
+      });
+    };
+
     var io = new IntersectionObserver(
       function (entries) {
         entries.forEach(function (entry) {
-          var video = self.videos[Number(entry.target.dataset.video)];
-          var preview = entry.target.querySelector(".scf__preview");
-          if (entry.isIntersecting) {
-            if (!preview) {
-              preview = el("video", { class: "scf__preview", muted: true, loop: true, playsinline: true, preload: "metadata", "aria-hidden": "true" });
-              preview.muted = true;
-              preview.src = video.playbackUrl;
-              entry.target.insertBefore(preview, entry.target.firstChild);
-            }
-            var p = preview.play();
-            if (p && p.catch) p.catch(function () {});
-          } else if (preview) {
-            preview.pause();
-          }
+          var at = visible.indexOf(entry.target);
+          if (entry.isIntersecting && at === -1) visible.push(entry.target);
+          if (!entry.isIntersecting && at > -1) visible.splice(at, 1);
         });
+        update();
       },
       // The strip shows cards cut off at the edges, so play them sooner.
-      { threshold: this.root.dataset.layout === "strip" ? 0.2 : 0.6 },
+      { threshold: strip ? 0.2 : 0.6 },
     );
-    this.cards.forEach(function (card) {
-      if (isHls(self.videos[Number(card.dataset.video)].playbackUrl)) return;
-      io.observe(card);
-    });
     this.previewObserver = io;
+    this.updatePreviews = update;
+
+    // Let the rest of the page load first.
+    var begin = function () {
+      setTimeout(function () {
+        if (self.previewObserver !== io) return;
+        self.cards.forEach(function (card) { io.observe(card); });
+      }, 300);
+    };
+    if (document.readyState === "complete") begin();
+    else window.addEventListener("load", begin, { once: true });
+  };
+
+  /** Loads the streaming library early on browsers that need it. */
+  Feed.prototype.warmUp = function () {
+    if (this.warmed) return;
+    this.warmed = true;
+    var needsLibrary = !canPlayHlsNatively() && this.videos.some(function (v) { return v.hlsUrl; });
+    if (needsLibrary && this.root.dataset.hlsSrc) loadHls(this.root.dataset.hlsSrc).catch(noop);
   };
 
   /* ---------- Full-screen player ---------- */
@@ -507,7 +605,7 @@
     var self = this;
     var t = this.t;
     var media = el("video", { class: "scf-slide__video", playsinline: true, "webkit-playsinline": true, loop: true, preload: "none" });
-    if (video.posterUrl) media.poster = video.posterUrl;
+    if (video.posterUrl) media.poster = sized(video.posterUrl, 1080);
     var progress = el("span", { class: "scf-slide__progress-bar" });
     var muteBtn = el("button", { type: "button", class: "scf-slide__mute", "aria-label": t.mute, html: ICON.sound });
     var playHint = el("span", { class: "scf-slide__paused", html: ICON.play, hidden: true });
@@ -586,18 +684,9 @@
     this.root.classList.remove("scf--playing");
     document.documentElement.style.overflow = this.prevOverflow || "";
     if (this.opener) this.opener.focus({ preventScroll: true });
-    if (this.cards && this.previewObserver) {
+    if (this.updatePreviews) {
       // Resume previews that are still on screen.
-      this.cards.forEach(function (card) {
-        var p = card.querySelector(".scf__preview");
-        if (p) {
-          var r = card.getBoundingClientRect();
-          if (r.bottom > 0 && r.top < window.innerHeight) {
-            var pr = p.play();
-            if (pr && pr.catch) pr.catch(function () {});
-          }
-        }
-      });
+      this.updatePreviews();
     }
   };
 
@@ -607,29 +696,67 @@
     if (!this.slideObserver) this.activate(index);
   };
 
-  Feed.prototype.attach = function (slide) {
-    if (slide.attached) return;
-    slide.attached = true;
-    var url = slide.video.playbackUrl;
-    var media = slide.media;
-    if (!isHls(url) || media.canPlayType("application/vnd.apple.mpegurl")) {
-      media.preload = "auto";
-      media.src = url;
+  /**
+   * Gives a slide its video. Adaptive streaming (HLS) comes first: it starts
+   * at a quality the connection can handle right away, then sharpens up to
+   * full HD. If streaming isn't available or fails, the MP4 plays instead.
+   * `warm` slides (the next video) only fetch their first moments.
+   */
+  Feed.prototype.attach = function (slide, warm) {
+    if (slide.attached) {
+      if (!warm && slide.media.preload !== "auto" && !slide.hls) slide.media.preload = "auto";
       return;
     }
+    slide.attached = true;
+    var self = this;
+    var media = slide.media;
+    var mp4 = slide.video.playbackUrl;
+    var stream = slide.video.hlsUrl || (isHls(mp4) ? mp4 : null);
+    var ready = function () {
+      slide.pending = false;
+      if (self.isOpen && self.slides[self.index] === slide) self.playCurrent();
+    };
+    var fallBackToMp4 = function () {
+      if (slide.hls) {
+        slide.hls.destroy();
+        slide.hls = null;
+      }
+      if (isHls(mp4)) return;
+      media.preload = warm ? "metadata" : "auto";
+      media.src = mp4;
+      ready();
+    };
+
+    if (!stream) return fallBackToMp4();
+    if (canPlayHlsNatively()) {
+      media.preload = warm ? "metadata" : "auto";
+      media.addEventListener("error", function onError() {
+        media.removeEventListener("error", onError);
+        if (media.src.indexOf(".m3u8") > -1) fallBackToMp4();
+      });
+      media.src = stream;
+      return;
+    }
+    slide.pending = true;
     loadHls(this.root.dataset.hlsSrc)
       .then(function (Hls) {
-        if (!Hls || !Hls.isSupported()) {
-          media.src = url;
-          return;
-        }
-        var hls = new Hls();
+        if (!Hls || !Hls.isSupported()) return fallBackToMp4();
+        var hls = new Hls({
+          capLevelToPlayerSize: true, // no 1080p on a small player
+          abrEwmaDefaultEstimate: 2000000, // assume a decent connection to start sharp
+          maxBufferLength: 20,
+        });
         slide.hls = hls;
-        hls.loadSource(url);
+        hls.on(Hls.Events.MANIFEST_PARSED, ready);
+        hls.on(Hls.Events.ERROR, function (_e, data) {
+          if (data.fatal) fallBackToMp4();
+        });
+        hls.loadSource(stream);
         hls.attachMedia(media);
       })
       .catch(function (err) {
         console.warn("[Stagecart] Could not load the video library", err);
+        fallBackToMp4();
       });
   };
 
@@ -644,7 +771,7 @@
     var slide = this.slides[index];
     this.attach(slide);
     // Warm up the next video so swiping feels instant.
-    if (this.slides[index + 1]) this.attach(this.slides[index + 1]);
+    if (this.slides[index + 1]) this.attach(this.slides[index + 1], true);
     this.loadProducts(slide);
     this.upBtn.disabled = index === 0;
     this.downBtn.disabled = index === this.slides.length - 1;
@@ -658,7 +785,7 @@
   Feed.prototype.playCurrent = function () {
     var self = this;
     var slide = this.slides[this.index];
-    if (!slide) return;
+    if (!slide || slide.pending) return; // plays once the stream is ready
     var media = slide.media;
     media.muted = this.muted;
     this.syncMuteButtons();

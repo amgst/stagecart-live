@@ -164,7 +164,7 @@
       preload: "metadata",
     });
     this.video.muted = this.autoplay;
-    if (show.posterUrl) this.video.poster = show.posterUrl;
+    if (show.posterUrl) this.video.poster = sizedImage(show.posterUrl, 1080);
     this.badge = el("span", { class: "stagecart__badge" });
     this.viewers = el("span", { class: "stagecart__viewers" });
     this.overlay = el("div", { class: "stagecart__overlay" });
@@ -357,10 +357,22 @@
     this.countdownTimer = setInterval(tick, 1000);
   };
 
-  Player.prototype.play = function (url) {
+  Player.prototype.play = function (mp4Url) {
     var self = this;
     var video = this.video;
-    this.currentUrl = url;
+    this.currentUrl = mp4Url;
+    // Recorded videos stream adaptively when they can: fast start, then full
+    // quality. The MP4 is the fallback.
+    var streaming = this.show.hlsUrl && mp4Url === this.show.playbackUrl;
+    var url = streaming ? this.show.hlsUrl : mp4Url;
+    var fallBackToMp4 = function () {
+      if (self.hls) {
+        self.hls.destroy();
+        self.hls = null;
+      }
+      video.src = mp4Url;
+      start();
+    };
     if (this.hls) {
       this.hls.destroy();
       this.hls = null;
@@ -373,6 +385,12 @@
     };
     // MP4 and other plain video files play natively.
     if (!isHls(url) || video.canPlayType("application/vnd.apple.mpegurl")) {
+      if (streaming) {
+        video.addEventListener("error", function onError() {
+          video.removeEventListener("error", onError);
+          if (self.currentUrl === mp4Url && video.src.indexOf(".m3u8") > -1) fallBackToMp4();
+        });
+      }
       video.src = url;
       start();
       return;
@@ -380,19 +398,25 @@
     loadHls(this.root.dataset.hlsSrc)
       .then(function (Hls) {
         if (!Hls || !Hls.isSupported()) {
+          if (streaming) return fallBackToMp4();
           video.src = url;
           return start();
         }
-        var hls = new Hls({ lowLatencyMode: self.show.status === "live" });
+        var hls = new Hls({
+          lowLatencyMode: self.show.status === "live",
+          capLevelToPlayerSize: true,
+          abrEwmaDefaultEstimate: 2000000,
+        });
         self.hls = hls;
         hls.on(Hls.Events.MANIFEST_PARSED, start);
         hls.on(Hls.Events.ERROR, function (_e, data) {
           // A live stream 404s until the encoder connects; retry quietly.
+          if (data.fatal && streaming) return fallBackToMp4();
           if (data.fatal) {
             hls.destroy();
             self.hls = null;
             setTimeout(function () {
-              if (self.currentUrl === url) self.play(url);
+              if (self.currentUrl === mp4Url) self.play(mp4Url);
             }, 5000);
           }
         });
@@ -401,6 +425,7 @@
       })
       .catch(function (err) {
         console.warn("[Stagecart] Could not load the video library", err);
+        if (streaming) fallBackToMp4();
       });
   };
 

@@ -24,6 +24,7 @@
   data-limit="{{ block.settings.limit }}"
   data-playlist="{{ block.settings.playlist | escape }}"
   data-previews="{{ block.settings.autoplay_previews }}"
+  data-preview-seconds="{{ block.settings.preview_seconds }}"
   data-info="{{ block.settings.show_info }}"
   data-autoscroll="{{ block.settings.auto_scroll }}"
   data-speed="{{ block.settings.scroll_speed }}"
@@ -125,6 +126,17 @@
       "id": "autoplay_previews",
       "label": "Play all videos silently",
       "default": true
+    },
+    {
+      "type": "range",
+      "id": "preview_seconds",
+      "label": "Preview clip length",
+      "min": 2,
+      "max": 10,
+      "step": 1,
+      "unit": "s",
+      "default": 4,
+      "info": "Cards loop the first few seconds of a small preview file, so the page stays fast. Full quality plays when a shopper opens a video."
     },
     {
       "type": "checkbox",

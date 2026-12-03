@@ -10,6 +10,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { deleteStream } from "../lib/streaming.server";
+import { upgradeVideoSources } from "../lib/video.server";
 import {
   displayStatus,
   emptyStats,
@@ -20,7 +21,25 @@ import { StatusBadge } from "../components/LocalTime";
 import { DeleteVideoModal, DELETE_MODAL_ID } from "../components/DeleteVideoModal";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
+
+  // One-time upgrade of videos added before previews and adaptive streaming.
+  const outdated = await db.show.findMany({
+    where: { shop: session.shop, provider: "video", playbackUrl: { not: null }, previewUrl: null },
+    select: { id: true, playbackUrl: true },
+  });
+  if (outdated.length) {
+    try {
+      await upgradeVideoSources(
+        admin.graphql,
+        outdated.map((s) => ({ id: s.id, playbackUrl: s.playbackUrl! })),
+        (id, data) => db.show.update({ where: { id }, data }),
+      );
+    } catch (err) {
+      console.error("Could not upgrade video sources", err);
+    }
+  }
+
   const shows = await db.show.findMany({
     where: { shop: session.shop },
     orderBy: storefrontOrder,
@@ -100,6 +119,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         status: "draft",
         provider: "video",
         playbackUrl: source.provider === "video" ? source.playbackUrl : null,
+        previewUrl: source.provider === "video" ? source.previewUrl : null,
+        hlsUrl: source.provider === "video" ? source.hlsUrl : null,
         posterUrl: source.posterUrl,
         coverUrl: source.coverUrl,
         buttonText: source.buttonText,

@@ -88,6 +88,16 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
 };
 
 const str = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
+const httpsOrNull = (v: FormDataEntryValue | null) => {
+  const s = str(v);
+  return s.startsWith("https://") ? s : null;
+};
+
+/** The preview and adaptive-stream links sent with a picked video. Pasted links have neither. */
+const extraSources = (form: FormData, url: string) => ({
+  previewUrl: httpsOrNull(form.get("previewUrl")) ?? url,
+  hlsUrl: httpsOrNull(form.get("hlsUrl")),
+});
 
 export const action = async ({ request, params }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -112,6 +122,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
           provider: "video",
           status: "draft",
           playbackUrl: checked.url,
+          ...extraSources(form, checked.url),
           posterUrl: poster.startsWith("https://") ? poster : null,
           position: (first._min.position ?? 1) - 1,
         },
@@ -152,6 +163,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
         data: {
           provider: "video",
           playbackUrl: checked.url,
+          ...extraSources(form, checked.url),
           posterUrl: poster.startsWith("https://") ? poster : null,
         },
       });
@@ -361,7 +373,14 @@ function NewVideo() {
 
   const pick = (video: PickedVideo) =>
     fetcher.submit(
-      { intent: "create", videoUrl: video.url, posterUrl: video.posterUrl, name: video.name },
+      {
+        intent: "create",
+        videoUrl: video.url,
+        previewUrl: video.previewUrl,
+        hlsUrl: video.hlsUrl,
+        posterUrl: video.posterUrl,
+        name: video.name,
+      },
       { method: "post" },
     );
 
@@ -672,7 +691,14 @@ function ExistingShow() {
         videoUrl={show.videoUrl}
         posterUrl={show.posterUrl}
         coverUrl={show.coverUrl}
-        onPick={(video) => run("video", { videoUrl: video.url, posterUrl: video.posterUrl })}
+        onPick={(video) =>
+          run("video", {
+            videoUrl: video.url,
+            previewUrl: video.previewUrl,
+            hlsUrl: video.hlsUrl,
+            posterUrl: video.posterUrl,
+          })
+        }
         onCover={(url) => run("cover", { coverUrl: url })}
         pendingUrl={savingVideoUrl}
         pendingCover={savingCover}

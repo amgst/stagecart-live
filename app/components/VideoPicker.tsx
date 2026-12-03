@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useFetcher } from "react-router";
 import type { ShopVideo } from "../lib/video.server";
 
-export type PickedVideo = { url: string; posterUrl: string; name: string };
+export type PickedVideo = {
+  url: string;
+  previewUrl: string;
+  hlsUrl: string;
+  posterUrl: string;
+  name: string;
+};
 
 type VideosResponse = {
   videos: ShopVideo[];
@@ -185,6 +191,8 @@ export function VideoPicker({
                     onClick={() =>
                       onPick({
                         url: v.url,
+                        previewUrl: v.previewUrl ?? "",
+                        hlsUrl: v.hlsUrl ?? "",
                         posterUrl: v.posterUrl ?? "",
                         name: v.name,
                       })
@@ -304,6 +312,8 @@ export function VideoPicker({
           if (!url) return;
           onPick({
             url,
+            previewUrl: "",
+            hlsUrl: "",
             posterUrl: "",
             name: url.split("?")[0].split("/").pop() || "",
           });
