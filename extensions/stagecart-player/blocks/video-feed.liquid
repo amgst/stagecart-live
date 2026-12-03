@@ -13,6 +13,7 @@
   data-hls-src="{{ 'hls.light.min.js' | asset_url }}"
   data-product="{{ product_filter }}"
   data-limit="{{ block.settings.limit }}"
+  data-playlist="{{ block.settings.playlist | escape }}"
   data-previews="{{ block.settings.autoplay_previews }}"
   data-heading="{{ block.settings.heading | escape }}"
   data-design-mode="{{ request.design_mode }}"
@@ -61,6 +62,12 @@
       "id": "heading",
       "label": "Heading",
       "default": "Shop our videos"
+    },
+    {
+      "type": "text",
+      "id": "playlist",
+      "label": "Playlist",
+      "info": "A playlist handle from Stagecart › Playlists, like homepage. Leave blank to show all published videos."
     },
     {
       "type": "checkbox",

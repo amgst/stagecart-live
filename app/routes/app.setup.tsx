@@ -116,9 +116,28 @@ export default function Setup() {
         <s-ordered-list>
           <s-list-item>Click Add video and pick one of your videos.</s-list-item>
           <s-list-item>Add the products it shows. Rename it if you like.</s-list-item>
-          <s-list-item>Feature a product to show it on top of the video.</s-list-item>
-          <s-list-item>Publish. Shoppers can watch, comment and add to cart.</s-list-item>
+          <s-list-item>
+            Optional: set when each product pops up, change the cover image or
+            the button text.
+          </s-list-item>
+          <s-list-item>Publish now, or schedule it for later.</s-list-item>
         </s-ordered-list>
+      </s-section>
+
+      <s-section heading="4. Organize your videos (optional)">
+        <s-unordered-list>
+          <s-list-item>
+            <s-text type="strong">Order:</s-text> on the Videos page, use a
+            video&apos;s ⋯ menu to move it up or down. Your store shows videos in
+            that order.
+          </s-list-item>
+          <s-list-item>
+            <s-text type="strong">Playlists:</s-text> show different videos in
+            different places. Create one in{" "}
+            <s-link href="/app/playlists">Playlists</s-link>, add videos to it,
+            then enter its handle in a block&apos;s Playlist setting.
+          </s-list-item>
+        </s-unordered-list>
       </s-section>
     </s-page>
   );

@@ -1,7 +1,7 @@
 import type { ActionFunctionArgs } from "react-router";
 import db from "../db.server";
 import { clean, json, proxyShop, readBody } from "../lib/proxy.server";
-import { PUBLIC_STATUSES } from "../lib/shows.server";
+import { isPublic } from "../lib/shows.server";
 
 const TYPES = new Set(["view", "product_click", "add_to_cart"]);
 
@@ -17,10 +17,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   const show = await db.show.findFirst({
     where: { id: showId, shop },
-    select: { id: true, status: true },
+    select: { id: true, status: true, publishAt: true },
   });
   if (!show) return json({ error: "Not found" }, 404);
-  if (!PUBLIC_STATUSES.includes(show.status)) return json({ ok: true, skipped: true });
+  if (!isPublic(show)) return json({ ok: true, skipped: true });
 
   if (type === "view") {
     const seen = await db.showEvent.findFirst({

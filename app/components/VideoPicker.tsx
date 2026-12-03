@@ -7,6 +7,7 @@ export type PickedVideo = { url: string; posterUrl: string; name: string };
 type VideosResponse = {
   videos: ShopVideo[];
   nextCursor: string | null;
+  hiddenCount?: number;
   error?: string;
 };
 
@@ -32,20 +33,45 @@ export function VideoPicker({
   pendingUrl?: string | null;
 }) {
   const library = useFetcher<VideosResponse>();
+  const hider = useFetcher();
   const [videos, setVideos] = useState<ShopVideo[]>([]);
   const [query, setQuery] = useState("");
   const [link, setLink] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
+  const [hiddenCount, setHiddenCount] = useState(0);
   const loading = library.state !== "idle";
   const busy = pendingUrl !== null;
+  const base = showHidden ? "/app/videos?hidden=1" : "/app/videos";
 
-  const refresh = () => {
+  const refresh = (hidden = showHidden) => {
     setVideos([]);
-    library.load("/app/videos");
+    library.load(hidden ? "/app/videos?hidden=1" : "/app/videos");
+  };
+
+  const switchHidden = (hidden: boolean) => {
+    setShowHidden(hidden);
+    setQuery("");
+    refresh(hidden);
+  };
+
+  /** Hide a video from this list (or bring it back). The file stays in Shopify. */
+  const setHidden = (video: ShopVideo, hide: boolean) => {
+    setVideos((prev) => prev.filter((v) => v.id !== video.id));
+    setHiddenCount((n) => Math.max(0, n + (hide ? 1 : -1)));
+    hider.submit(
+      { intent: hide ? "hide" : "unhide", fileId: video.id },
+      { method: "post", action: "/app/videos" },
+    );
   };
 
   useEffect(() => {
     if (library.state === "idle" && !library.data) library.load("/app/videos");
   }, [library]);
+
+  useEffect(() => {
+    if (typeof library.data?.hiddenCount === "number")
+      setHiddenCount(library.data.hiddenCount);
+  }, [library.data]);
 
   useEffect(() => {
     if (!library.data) return;
@@ -69,9 +95,13 @@ export function VideoPicker({
       <s-stack gap="base">
         <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="center">
           <s-stack gap="small-200">
-            <s-heading>Your Shopify videos</s-heading>
+            <s-heading>
+              {showHidden ? "Hidden videos" : "Your Shopify videos"}
+            </s-heading>
             <s-text color="subdued">
-              Videos you upload in Content › Files appear here.
+              {showHidden
+                ? "Videos you hid from this list. They're still in your Shopify files."
+                : "Videos you upload in Content › Files appear here."}
             </s-text>
           </s-stack>
           <s-stack direction="inline" gap="small">
@@ -79,7 +109,7 @@ export function VideoPicker({
               Upload video
             </s-button>
             <s-button
-              onClick={refresh}
+              onClick={() => refresh()}
               icon="refresh"
               accessibilityLabel="Refresh videos"
               {...(loading ? { loading: true } : {})}
@@ -97,7 +127,9 @@ export function VideoPicker({
             labelAccessibilityVisibility="exclusive"
             placeholder="Search by file name"
             value={query}
-            onInput={(e: Event) => setQuery((e.currentTarget as HTMLInputElement).value)}
+            onInput={(e: Event) =>
+              setQuery((e.currentTarget as HTMLInputElement).value)
+            }
           />
         )}
 
@@ -107,15 +139,24 @@ export function VideoPicker({
               <s-spinner accessibilityLabel="Loading your videos" />
             </s-stack>
           </s-box>
+        ) : empty && showHidden ? (
+          <s-box padding="base" background="subdued" borderRadius="base">
+            <s-text>No hidden videos.</s-text>
+          </s-box>
         ) : empty ? (
           <s-box padding="large" background="subdued" borderRadius="base">
             <s-stack gap="base" alignItems="center">
               <s-heading>No videos yet</s-heading>
               <s-paragraph>
-                Upload a video to Shopify, then come back and click refresh.
-                It can take a minute to finish processing.
+                Upload a video to Shopify, then come back and click refresh. It
+                can take a minute to finish processing.
               </s-paragraph>
-              <s-button variant="primary" href={FILES_URL} target="_blank" icon="upload">
+              <s-button
+                variant="primary"
+                href={FILES_URL}
+                target="_blank"
+                icon="upload"
+              >
                 Upload video
               </s-button>
             </s-stack>
@@ -123,84 +164,128 @@ export function VideoPicker({
         ) : shown.length === 0 && query ? (
           <s-text color="subdued">No videos match “{query}”.</s-text>
         ) : (
-          <s-grid gridTemplateColumns="repeat(auto-fill, minmax(150px, 1fr))" gap="base">
+          <s-grid
+            gridTemplateColumns="repeat(auto-fill, minmax(150px, 1fr))"
+            gap="base"
+          >
             {shown.map((v) => {
               const selected = v.url === currentUrl;
               const pending = v.url === pendingUrl;
               return (
-                <s-clickable
-                  key={v.id}
-                  accessibilityLabel={selected ? `${v.name} (current video)` : `Use ${v.name}`}
-                  border={selected ? "base strong" : "base"}
-                  borderRadius="base"
-                  padding="small-300"
-                  disabled={busy || selected}
-                  {...(pending ? { loading: true } : {})}
-                  onClick={() => onPick({ url: v.url, posterUrl: v.posterUrl ?? "", name: v.name })}
-                >
-                  <s-stack gap="small-300">
-                    <div style={{ position: "relative" }}>
-                      {v.posterUrl ? (
-                        <s-image
-                          src={v.posterUrl}
-                          alt=""
-                          aspectRatio="3/4"
-                          objectFit="cover"
-                          inlineSize="fill"
-                          borderRadius="base"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <s-box background="subdued" borderRadius="base" minBlockSize="180px" />
-                      )}
-                      {v.durationSeconds !== null && (
+                <s-stack key={v.id} gap="small-300">
+                  <s-clickable
+                    accessibilityLabel={
+                      selected ? `${v.name} (current video)` : `Use ${v.name}`
+                    }
+                    border={selected ? "base strong" : "base"}
+                    borderRadius="base"
+                    padding="small-300"
+                    disabled={busy || selected}
+                    {...(pending ? { loading: true } : {})}
+                    onClick={() =>
+                      onPick({
+                        url: v.url,
+                        posterUrl: v.posterUrl ?? "",
+                        name: v.name,
+                      })
+                    }
+                  >
+                    <s-stack gap="small-300">
+                      <div style={{ position: "relative" }}>
+                        {v.posterUrl ? (
+                          <s-image
+                            src={v.posterUrl}
+                            alt=""
+                            aspectRatio="3/4"
+                            objectFit="cover"
+                            inlineSize="fill"
+                            borderRadius="base"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <s-box
+                            background="subdued"
+                            borderRadius="base"
+                            minBlockSize="180px"
+                          />
+                        )}
+                        {v.durationSeconds !== null && (
+                          <span
+                            style={{
+                              position: "absolute",
+                              right: 6,
+                              bottom: 6,
+                              padding: "2px 6px",
+                              borderRadius: 6,
+                              background: "rgba(0,0,0,0.7)",
+                              color: "#fff",
+                              fontSize: 12,
+                              fontWeight: 600,
+                            }}
+                          >
+                            {formatDuration(v.durationSeconds)}
+                          </span>
+                        )}
+                      </div>
+                      <s-stack gap="small-300">
                         <span
                           style={{
-                            position: "absolute",
-                            right: 6,
-                            bottom: 6,
-                            padding: "2px 6px",
-                            borderRadius: 6,
-                            background: "rgba(0,0,0,0.7)",
-                            color: "#fff",
-                            fontSize: 12,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
                             fontWeight: 600,
                           }}
+                          title={v.name}
                         >
-                          {formatDuration(v.durationSeconds)}
+                          {v.name}
                         </span>
-                      )}
-                    </div>
-                    <s-stack gap="small-300">
-                      <span
-                        style={{
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                          fontWeight: 600,
-                        }}
-                        title={v.name}
-                      >
-                        {v.name}
-                      </span>
-                      {selected ? (
-                        <s-badge tone="success">Current video</s-badge>
-                      ) : pending ? (
-                        <s-text color="subdued">Adding…</s-text>
-                      ) : null}
+                        {selected ? (
+                          <s-badge tone="success">Current video</s-badge>
+                        ) : pending ? (
+                          <s-text color="subdued">Adding…</s-text>
+                        ) : null}
+                      </s-stack>
                     </s-stack>
-                  </s-stack>
-                </s-clickable>
+                  </s-clickable>
+                  {!selected && (
+                    <s-stack direction="inline" justifyContent="end">
+                      <s-button
+                        variant="tertiary"
+                        icon={showHidden ? "view" : "hide"}
+                        accessibilityLabel={`${showHidden ? "Show" : "Hide"} ${v.name}`}
+                        onClick={() => setHidden(v, !showHidden)}
+                        disabled={busy}
+                      >
+                        {showHidden ? "Unhide" : "Hide"}
+                      </s-button>
+                    </s-stack>
+                  )}
+                </s-stack>
               );
             })}
           </s-grid>
+        )}
+
+        {(hiddenCount > 0 || showHidden) && (
+          <s-stack direction="inline">
+            <s-button
+              variant="tertiary"
+              onClick={() => switchHidden(!showHidden)}
+            >
+              {showHidden
+                ? "Back to all videos"
+                : `Show hidden videos (${hiddenCount})`}
+            </s-button>
+          </s-stack>
         )}
 
         {library.data?.nextCursor && !query && (
           <s-stack alignItems="center">
             <s-button
               onClick={() =>
-                library.load(`/app/videos?after=${encodeURIComponent(library.data!.nextCursor!)}`)
+                library.load(
+                  `${base}${showHidden ? "&" : "?"}after=${encodeURIComponent(library.data!.nextCursor!)}`,
+                )
               }
               {...(loading ? { loading: true } : {})}
             >
@@ -217,7 +302,11 @@ export function VideoPicker({
           e.preventDefault();
           const url = link.trim();
           if (!url) return;
-          onPick({ url, posterUrl: "", name: url.split("?")[0].split("/").pop() || "" });
+          onPick({
+            url,
+            posterUrl: "",
+            name: url.split("?")[0].split("/").pop() || "",
+          });
         }}
       >
         <s-stack gap="small">
@@ -230,9 +319,17 @@ export function VideoPicker({
               value={link}
               placeholder="https://…/video.mp4"
               details="A direct link to an .mp4 or .m3u8 file. YouTube and Vimeo page links won't play."
-              onInput={(e: Event) => setLink((e.currentTarget as HTMLInputElement).value)}
+              onInput={(e: Event) =>
+                setLink((e.currentTarget as HTMLInputElement).value)
+              }
             />
-            <s-button type="submit" disabled={!link.trim() || busy} {...(pendingUrl === link.trim() && link.trim() ? { loading: true } : {})}>
+            <s-button
+              type="submit"
+              disabled={!link.trim() || busy}
+              {...(pendingUrl === link.trim() && link.trim()
+                ? { loading: true }
+                : {})}
+            >
               Use link
             </s-button>
           </s-grid>

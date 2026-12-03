@@ -17,7 +17,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   const show = await db.show.findFirst({ where: { id: showId, shop } });
   if (!show) return json({ error: "Not found" }, 404);
-  if (!chatOpen(show.status)) return json({ error: "Chat is closed" }, 409);
+  if (!chatOpen(show)) return json({ error: "Chat is closed" }, 409);
 
   const now = Date.now();
   if (now - (lastPost.get(sid) ?? 0) < 2000) {

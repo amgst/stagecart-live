@@ -3,7 +3,7 @@ import {
   featuredShow,
   liveViewerCount,
   loadShowForStorefront,
-  PUBLIC_STATUSES,
+  isPublic,
   publicShow,
 } from "../lib/shows.server";
 import { json, proxyShop } from "../lib/proxy.server";
@@ -17,7 +17,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const show = await loadShowForStorefront(shop, showId);
   if (!show) return json({ show: null }, 404);
   // Drafts stay hidden, even when a block is pinned to one.
-  if (!PUBLIC_STATUSES.includes(show.status)) return json({ show: null });
+  if (!isPublic(show)) return json({ show: null });
   return json({
     show: publicShow(show),
     viewers: show.status === "live" ? await liveViewerCount(show.id) : 0,

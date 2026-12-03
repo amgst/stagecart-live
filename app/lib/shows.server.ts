@@ -70,9 +70,36 @@ export async function liveViewerCount(showId: string) {
 /** Statuses shoppers can see. "draft" and "scheduled" with no video stay hidden. */
 export const PUBLIC_STATUSES = ["published", "live", "ended"];
 
+type Visibility = { status: string; publishAt: Date | null };
+
+/** A video published for a later date stays hidden until then. */
+export const isScheduled = (show: Visibility) =>
+  show.status === "published" && show.publishAt !== null && show.publishAt > new Date();
+
+/** Whether shoppers can see this show right now. */
+export const isPublic = (show: Visibility) =>
+  PUBLIC_STATUSES.includes(show.status) && !isScheduled(show);
+
+/** Prisma filter: published, and either not scheduled or its time has come. */
+export const publishedNow = () => ({
+  status: "published",
+  OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }],
+});
+
+/** The status the admin shows: "scheduled" for published videos not live yet. */
+export const displayStatus = (show: Visibility) =>
+  isScheduled(show) ? "scheduled" : show.status;
+
+/** Storefront order: the merchant's order first, then newest first. */
+export const storefrontOrder = [
+  { position: "asc" as const },
+  { startedAt: "desc" as const },
+  { createdAt: "desc" as const },
+];
+
 /** Comments are open on published videos (and live shows, later). */
-export const chatOpen = (status: string) =>
-  status === "published" || status === "live";
+export const chatOpen = (show: Visibility) =>
+  show.status === "live" || (show.status === "published" && !isScheduled(show));
 
 /**
  * Pick the show a storefront block should display when no show is chosen:
@@ -86,8 +113,8 @@ export async function featuredShow(shop: string) {
   });
   if (live) return live;
   const published = await db.show.findFirst({
-    where: { shop, status: "published" },
-    orderBy: { startedAt: "desc" },
+    where: { shop, ...publishedNow() },
+    orderBy: storefrontOrder,
   });
   if (published) return published;
   return db.show.findFirst({
@@ -110,7 +137,7 @@ export function loadShowForStorefront(shop: string, id: string) {
 /** The public JSON the storefront block receives. Never includes stream keys. */
 export function publicShow(show: ShowWithProducts) {
   const playbackUrl =
-    show.status === "live" || show.status === "published"
+    show.status === "live" || (show.status === "published" && !isScheduled(show))
       ? show.playbackUrl
       : show.status === "ended"
         ? show.replayUrl ||
@@ -124,7 +151,8 @@ export function publicShow(show: ShowWithProducts) {
     scheduledAt: show.scheduledAt?.toISOString() ?? null,
     startedAt: show.startedAt?.toISOString() ?? null,
     playbackUrl,
-    posterUrl: show.posterUrl,
+    posterUrl: show.coverUrl || show.posterUrl,
+    buttonText: show.buttonText || null,
     pinnedProductId: show.pinnedProductId,
     products: show.products.map((p) => ({
       id: p.productId,
@@ -132,6 +160,7 @@ export function publicShow(show: ShowWithProducts) {
       title: p.title,
       imageUrl: p.imageUrl,
       price: p.price,
+      showAt: p.showAt,
     })),
   };
 }

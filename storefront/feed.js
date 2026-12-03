@@ -111,6 +111,7 @@
     this.cartUrl = root.dataset.cartUrl || "/cart";
     this.product = root.dataset.product || "";
     this.limit = root.dataset.limit || "12";
+    this.playlist = (root.dataset.playlist || "").trim();
     this.previews = root.dataset.previews === "true";
     this.designMode = root.dataset.designMode === "true";
     this.sid = sessionId();
@@ -135,7 +136,9 @@
 
   Feed.prototype.load = function () {
     var self = this;
-    var q = "?limit=" + encodeURIComponent(this.limit) + (this.product ? "&product=" + encodeURIComponent(this.product) : "");
+    var q = "?limit=" + encodeURIComponent(this.limit) +
+      (this.product ? "&product=" + encodeURIComponent(this.product) : "") +
+      (this.playlist ? "&playlist=" + encodeURIComponent(this.playlist) : "");
     fetch(this.proxy + "/feed" + q, { credentials: "same-origin" })
       .then(function (res) { return res.ok ? res.json() : { videos: [] }; })
       .then(function (data) {
@@ -529,6 +532,7 @@
     media.addEventListener("pause", function () { if (self.index === i && self.isOpen) playHint.hidden = false; });
     media.addEventListener("timeupdate", function () {
       if (media.duration) progress.style.width = (media.currentTime / media.duration) * 100 + "%";
+      if (slide.cardList) self.updateTimed(slide);
     });
     muteBtn.addEventListener("click", function () {
       self.setMuted(!self.muted);
@@ -549,7 +553,8 @@
       ]),
     ]);
 
-    return { node: node, media: media, muteBtn: muteBtn, products: products, productsNext: productsNext, video: video, loaded: false, attached: false };
+    var slide = { node: node, media: media, muteBtn: muteBtn, products: products, productsNext: productsNext, shop: productsWrap, video: video, loaded: false, attached: false };
+    return slide;
   };
 
   Feed.prototype.open = function (index, opener) {
@@ -692,9 +697,11 @@
     if (slide.loaded) return;
     slide.loaded = true;
     var self = this;
+    slide.cardList = [];
     slide.video.products.forEach(function (meta) {
       var card = el("div", { class: "scf-product", role: "listitem" });
       slide.products.appendChild(card);
+      slide.cardList.push({ card: card, meta: meta });
       self.renderProduct(slide, card, meta, null);
       fetchProduct(self.shopRoot, meta.handle).then(function (data) {
         self.renderProduct(slide, card, meta, data);
@@ -705,7 +712,38 @@
       slide.productsNext.hidden = p.scrollLeft + p.clientWidth >= p.scrollWidth - 8;
     };
     slide.products.addEventListener("scroll", checkOverflow, { passive: true });
+    slide.checkOverflow = checkOverflow;
+    this.updateTimed(slide);
     setTimeout(checkOverflow, 50);
+  };
+
+  /**
+   * Products with an "appears at" time pop up when the video reaches it, and
+   * hide again when it loops back. Products without one show the whole time.
+   */
+  Feed.prototype.updateTimed = function (slide) {
+    var now = slide.media.currentTime || 0;
+    var visible = 0;
+    var revealed = null;
+    slide.cardList.forEach(function (c) {
+      var at = c.meta.showAt;
+      var show = at === null || at === undefined || now >= at;
+      if (show) visible++;
+      if (show && c.card.hidden) {
+        c.card.hidden = false;
+        c.card.classList.remove("scf-product--pop");
+        void c.card.offsetWidth; // restart the animation
+        c.card.classList.add("scf-product--pop");
+        revealed = c.card;
+      } else if (!show && !c.card.hidden) {
+        c.card.hidden = true;
+      }
+    });
+    slide.shop.hidden = visible === 0;
+    if (revealed) {
+      slide.products.scrollTo({ left: Math.max(0, revealed.offsetLeft - 12), behavior: "smooth" });
+      if (slide.checkOverflow) setTimeout(slide.checkOverflow, 400);
+    }
   };
 
   Feed.prototype.priceNodes = function (meta, data) {
@@ -745,7 +783,7 @@
       type: "button",
       class: "scf-product__buy",
       disabled: !data || soldOut,
-      text: soldOut ? t.soldOut : t.buy,
+      text: soldOut ? t.soldOut : slide.video.buttonText || t.buy,
     });
     buy.addEventListener("click", function () {
       if (available.length === 1 && data.variants.length === 1) {

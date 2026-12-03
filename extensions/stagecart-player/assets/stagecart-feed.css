@@ -621,3 +621,30 @@
 @media (prefers-reduced-motion: reduce) {
   .sst__track { animation: none; }
 }
+
+/* ---------- Timed products ---------- */
+.scf-product[hidden],
+.scf-slide__shop[hidden] {
+  display: none;
+}
+
+.scf-product--pop {
+  animation: scf-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25);
+}
+
+@keyframes scf-pop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scf-product--pop {
+    animation: none;
+  }
+}

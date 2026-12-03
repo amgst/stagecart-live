@@ -3,7 +3,7 @@ import db from "../db.server";
 import {
   liveViewerCount,
   loadShowForStorefront,
-  PUBLIC_STATUSES,
+  isPublic,
   publicShow,
 } from "../lib/shows.server";
 import { clean, json, proxyShop } from "../lib/proxy.server";
@@ -15,7 +15,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const showId = clean(params.get("showId"), 40);
   const sid = clean(params.get("sid"), 64);
   const show = await loadShowForStorefront(shop, showId);
-  if (!show || !PUBLIC_STATUSES.includes(show.status)) {
+  if (!show || !isPublic(show)) {
     return json({ error: "Not found" }, 404);
   }
 

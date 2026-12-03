@@ -228,6 +228,22 @@
     this.schedulePoll();
 
     var self = this;
+    // Products with an "appears at" time become the featured card at that moment.
+    this.timed = show.products
+      .filter(function (p) { return p.showAt !== null && p.showAt !== undefined; })
+      .sort(function (a, b) { return a.showAt - b.showAt; });
+    if (this.timed.length) {
+      this.video.addEventListener("timeupdate", function () {
+        var now = self.video.currentTime || 0;
+        var current = null;
+        self.timed.forEach(function (p) { if (now >= p.showAt) current = p.id; });
+        if (current !== self.timedId) {
+          self.timedId = current;
+          self.highlightPinned();
+          self.renderPinned();
+        }
+      });
+    }
     this.video.addEventListener("playing", function () {
       if (!self.viewTracked) {
         self.viewTracked = true;
@@ -488,7 +504,7 @@
       type: "button",
       class: "stagecart__add" + (compact ? " stagecart__add--compact" : ""),
       disabled: !data || soldOut,
-      text: soldOut ? t.soldOut : t.addToCart,
+      text: soldOut ? t.soldOut : this.show.buttonText || t.addToCart,
     });
     button.addEventListener("click", function () {
       var variantId = select ? select.value : available[0] && available[0].id;
@@ -519,8 +535,13 @@
     entry.card.appendChild(this.buildBuyControls(productId, false));
   };
 
+  /** The product on top of the video: the timed one on screen now, else the featured one. */
+  Player.prototype.pinnedId = function () {
+    return this.timedId || this.show.pinnedProductId;
+  };
+
   Player.prototype.highlightPinned = function () {
-    var pinnedId = this.show.pinnedProductId;
+    var pinnedId = this.pinnedId();
     Object.keys(this.products).forEach(function (id) {
       this.products[id].card.classList.toggle("is-pinned", id === pinnedId);
     }, this);
@@ -528,7 +549,7 @@
 
   Player.prototype.renderPinned = function () {
     var t = this.t;
-    var id = this.show.pinnedProductId;
+    var id = this.pinnedId();
     var entry = id && this.products[id];
     if (!entry || !isOpen(this.show.status)) {
       this.pinned.hidden = true;

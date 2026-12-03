@@ -151,3 +151,54 @@ export function titleFromName(name: string): string {
   if (!base) return "Untitled video";
   return (base.charAt(0).toUpperCase() + base.slice(1)).slice(0, 120);
 }
+
+export type ShopImage = { id: string; url: string; alt: string };
+
+// Requires the read_files access scope.
+const IMAGES_QUERY = `#graphql
+  query StagecartImages($after: String) {
+    files(first: 30, after: $after, query: "media_type:IMAGE", sortKey: CREATED_AT, reverse: true) {
+      nodes {
+        ... on MediaImage {
+          id
+          alt
+          fileStatus
+          image { url width height }
+        }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+`;
+
+/** The shop's images from Shopify Files, newest first, for choosing a cover. */
+export async function listShopImages(
+  graphql: AdminGraphql,
+  after?: string | null,
+): Promise<{ images: ShopImage[]; nextCursor: string | null }> {
+  const res = await graphql(IMAGES_QUERY, { variables: { after: after || null } });
+  const body = (await res.json()) as {
+    data?: {
+      files: {
+        nodes: {
+          id?: string;
+          alt?: string | null;
+          fileStatus?: string;
+          image?: { url: string } | null;
+        }[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      };
+    };
+  };
+  const files = body.data?.files;
+  if (!files) return { images: [], nextCursor: null };
+  const images: ShopImage[] = [];
+  for (const node of files.nodes) {
+    if (!node.id || node.fileStatus !== "READY" || !node.image?.url) continue;
+    images.push({ id: node.id, url: node.image.url, alt: node.alt ?? "" });
+  }
+  return {
+    images,
+    nextCursor: files.pageInfo.hasNextPage ? files.pageInfo.endCursor : null,
+  };
+}

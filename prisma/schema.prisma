@@ -54,7 +54,15 @@ model Show {
   streamKey        String?
   // Video file URL (MP4 or HLS) for "video" shows; HLS stream URL for live shows
   playbackUrl      String?
+  // Preview image from the video file; coverUrl is the merchant's own cover, if chosen.
   posterUrl        String?
+  coverUrl         String?
+  // Label on the buy buttons; empty means the default ("Buy" / "Add to cart").
+  buttonText       String        @default("")
+  // Storefront order: lower first. Ties fall back to newest first.
+  position         Int           @default(0)
+  // Published videos with a future publishAt are scheduled: hidden until then.
+  publishAt        DateTime?
   replayUrl        String?
   pinnedProductId  String?
   startedAt        DateTime?
@@ -65,8 +73,40 @@ model Show {
   messages         ChatMessage[]
   events           ShowEvent[]
   viewers          ViewerPresence[]
+  playlists        PlaylistShow[]
 
   @@index([shop, status])
+}
+
+// A named set of videos, so different theme blocks can show different videos.
+model Playlist {
+  id        String         @id @default(cuid())
+  shop      String
+  name      String
+  // Entered in the theme block's Playlist setting.
+  handle    String
+  createdAt DateTime       @default(now())
+  shows     PlaylistShow[]
+
+  @@unique([shop, handle])
+}
+
+model PlaylistShow {
+  playlistId String
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  showId     String
+  show       Show     @relation(fields: [showId], references: [id], onDelete: Cascade)
+
+  @@id([playlistId, showId])
+  @@index([showId])
+}
+
+// Shopify video files the merchant hid from the video picker.
+model HiddenFile {
+  shop   String
+  fileId String
+
+  @@id([shop, fileId])
 }
 
 // Store products attached to a show (snapshot for display; live price comes from the storefront).
@@ -80,6 +120,8 @@ model ShowProduct {
   imageUrl  String?
   price     String?
   position  Int     @default(0)
+  // Seconds into the video when the product pops up; null means always shown.
+  showAt    Int?
 
   @@unique([showId, productId])
 }
