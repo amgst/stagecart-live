@@ -1,0 +1,130 @@
+import db from "../db.server";
+import { DEMO_PLAYBACK_URL } from "./streaming.server";
+
+export type ShowStats = {
+  views: number;
+  replayViews: number;
+  clicks: number;
+  addToCarts: number;
+};
+
+export const emptyStats = (): ShowStats => ({
+  views: 0,
+  replayViews: 0,
+  clicks: 0,
+  addToCarts: 0,
+});
+
+/** Event counts per show, keyed by show id. */
+export async function statsForShows(showIds: string[]) {
+  const result: Record<string, ShowStats> = {};
+  for (const id of showIds) result[id] = emptyStats();
+  if (showIds.length === 0) return result;
+
+  const rows = await db.showEvent.groupBy({
+    by: ["showId", "type", "replay"],
+    where: { showId: { in: showIds } },
+    _count: { _all: true },
+  });
+  for (const row of rows) {
+    const s = result[row.showId];
+    if (!s) continue;
+    const n = row._count._all;
+    if (row.type === "view") {
+      s.views += n;
+      if (row.replay) s.replayViews += n;
+    } else if (row.type === "product_click") s.clicks += n;
+    else if (row.type === "add_to_cart") s.addToCarts += n;
+  }
+  return result;
+}
+
+/** Per-product clicks and add-to-carts for one show. */
+export async function productStats(showId: string) {
+  const rows = await db.showEvent.groupBy({
+    by: ["productId", "type"],
+    where: { showId, productId: { not: null } },
+    _count: { _all: true },
+  });
+  const out: Record<string, { clicks: number; addToCarts: number }> = {};
+  for (const row of rows) {
+    if (!row.productId) continue;
+    out[row.productId] ??= { clicks: 0, addToCarts: 0 };
+    if (row.type === "product_click") out[row.productId].clicks += row._count._all;
+    if (row.type === "add_to_cart") out[row.productId].addToCarts += row._count._all;
+  }
+  return out;
+}
+
+export const LIVE_VIEWER_WINDOW_MS = 30_000;
+
+export async function liveViewerCount(showId: string) {
+  return db.viewerPresence.count({
+    where: {
+      showId,
+      lastSeen: { gt: new Date(Date.now() - LIVE_VIEWER_WINDOW_MS) },
+    },
+  });
+}
+
+/**
+ * Pick the show a storefront block should display when no show is chosen:
+ * the live show, else the next scheduled one, else the latest replay.
+ */
+export async function featuredShow(shop: string) {
+  const live = await db.show.findFirst({
+    where: { shop, status: "live" },
+    orderBy: { startedAt: "desc" },
+  });
+  if (live) return live;
+  const upcoming = await db.show.findFirst({
+    where: { shop, status: "scheduled", scheduledAt: { gte: new Date() } },
+    orderBy: { scheduledAt: "asc" },
+  });
+  if (upcoming) return upcoming;
+  return db.show.findFirst({
+    where: { shop, status: "ended" },
+    orderBy: { endedAt: "desc" },
+  });
+}
+
+type ShowWithProducts = NonNullable<
+  Awaited<ReturnType<typeof loadShowForStorefront>>
+>;
+
+export function loadShowForStorefront(shop: string, id: string) {
+  return db.show.findFirst({
+    where: { shop, id },
+    include: { products: { orderBy: { position: "asc" } } },
+  });
+}
+
+/** The public JSON the storefront block receives. Never includes stream keys. */
+export function publicShow(show: ShowWithProducts) {
+  const playbackUrl =
+    show.status === "live"
+      ? show.playbackUrl
+      : show.status === "ended"
+        ? show.replayUrl ||
+          (show.provider === "demo" ? DEMO_PLAYBACK_URL : null)
+        : null;
+  return {
+    id: show.id,
+    title: show.title,
+    description: show.description,
+    status: show.status,
+    scheduledAt: show.scheduledAt?.toISOString() ?? null,
+    startedAt: show.startedAt?.toISOString() ?? null,
+    playbackUrl,
+    pinnedProductId: show.pinnedProductId,
+    products: show.products.map((p) => ({
+      id: p.productId,
+      handle: p.handle,
+      title: p.title,
+      imageUrl: p.imageUrl,
+      price: p.price,
+    })),
+  };
+}
+
+export const numericId = (gid: string) => gid.split("/").pop() ?? gid;

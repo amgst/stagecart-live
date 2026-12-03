@@ -1,0 +1,114 @@
+{%- liquid
+  assign show_id = block.settings.show_id | strip
+  assign aspect = block.settings.aspect_ratio
+-%}
+<div
+  class="stagecart stagecart--{{ aspect }}{% unless block.settings.show_chat %} stagecart--no-chat{% endunless %}"
+  data-stagecart
+  data-show-id="{{ show_id | escape }}"
+  data-proxy="/apps/stagecart"
+  data-root="{{ routes.root_url }}"
+  data-cart-url="{{ routes.cart_url }}"
+  data-hls-src="{{ 'hls.light.min.js' | asset_url }}"
+  data-autoplay="{{ block.settings.autoplay }}"
+  data-chat="{{ block.settings.show_chat }}"
+  data-design-mode="{{ request.design_mode }}"
+  style="--sc-accent: {{ block.settings.accent_color }}; --sc-radius: {{ block.settings.corner_radius }}px;"
+  {{ block.shopify_attributes }}
+>
+  {%- if block.settings.heading != blank -%}
+    <h2 class="stagecart__heading">{{ block.settings.heading | escape }}</h2>
+  {%- endif -%}
+  <div class="stagecart__mount" aria-live="polite">
+    <div class="stagecart__loading">{{ 'stagecart.loading' | t }}</div>
+  </div>
+  <script type="application/json" data-stagecart-i18n>
+    {
+      "live": {{ 'stagecart.live' | t | json }},
+      "replay": {{ 'stagecart.replay' | t | json }},
+      "upcoming": {{ 'stagecart.upcoming' | t | json }},
+      "startsIn": {{ 'stagecart.starts_in' | t | json }},
+      "startingSoon": {{ 'stagecart.starting_soon' | t | json }},
+      "watching": {{ 'stagecart.watching' | t | json }},
+      "shopTheShow": {{ 'stagecart.shop_the_show' | t | json }},
+      "featured": {{ 'stagecart.featured' | t | json }},
+      "addToCart": {{ 'stagecart.add_to_cart' | t | json }},
+      "adding": {{ 'stagecart.adding' | t | json }},
+      "soldOut": {{ 'stagecart.sold_out' | t | json }},
+      "added": {{ 'stagecart.added' | t | json }},
+      "viewCart": {{ 'stagecart.view_cart' | t | json }},
+      "addError": {{ 'stagecart.add_error' | t | json }},
+      "chat": {{ 'stagecart.chat' | t | json }},
+      "chatClosed": {{ 'stagecart.chat_closed' | t | json }},
+      "namePlaceholder": {{ 'stagecart.name_placeholder' | t | json }},
+      "messagePlaceholder": {{ 'stagecart.message_placeholder' | t | json }},
+      "send": {{ 'stagecart.send' | t | json }},
+      "host": {{ 'stagecart.host' | t | json }},
+      "noShow": {{ 'stagecart.no_show' | t | json }},
+      "noChat": {{ 'stagecart.no_chat' | t | json }},
+      "unmute": {{ 'stagecart.unmute' | t | json }},
+      "options": {{ 'stagecart.options' | t | json }}
+    }
+  </script>
+</div>
+
+{% schema %}
+{
+  "name": "Live show",
+  "target": "section",
+  "stylesheet": "stagecart.css",
+  "javascript": "stagecart.js",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Heading",
+      "default": "Live shopping"
+    },
+    {
+      "type": "text",
+      "id": "show_id",
+      "label": "Show ID",
+      "info": "Optional. Copy it from the show page in the Stagecart app. Leave blank to show the live show, then the next scheduled show, then the latest replay."
+    },
+    {
+      "type": "select",
+      "id": "aspect_ratio",
+      "label": "Video shape",
+      "options": [
+        { "value": "landscape", "label": "Landscape (16:9)" },
+        { "value": "portrait", "label": "Portrait (9:16)" }
+      ],
+      "default": "landscape"
+    },
+    {
+      "type": "checkbox",
+      "id": "show_chat",
+      "label": "Show live chat",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "autoplay",
+      "label": "Autoplay muted",
+      "default": true
+    },
+    {
+      "type": "color",
+      "id": "accent_color",
+      "label": "Accent color",
+      "default": "#E8364F"
+    },
+    {
+      "type": "range",
+      "id": "corner_radius",
+      "label": "Corner radius",
+      "min": 0,
+      "max": 24,
+      "step": 2,
+      "unit": "px",
+      "default": 12
+    }
+  ]
+}
+{% endschema %}

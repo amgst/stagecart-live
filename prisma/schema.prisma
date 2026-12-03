@@ -1,0 +1,115 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Note that some adapters may set a maximum length for the String type by default, please ensure your strings are long
+// enough when changing adapters.
+// See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
+datasource db {
+  provider = "sqlite"
+  url      = "file:dev.sqlite"
+}
+
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+// A scheduled, live or finished show for one shop.
+model Show {
+  id               String        @id @default(cuid())
+  shop             String
+  title            String
+  description      String        @default("")
+  scheduledAt      DateTime?
+  // scheduled | live | ended
+  status           String        @default("scheduled")
+  // "mux" or "demo"
+  provider         String        @default("demo")
+  providerStreamId String?
+  ingestUrl        String?
+  streamKey        String?
+  playbackUrl      String?
+  replayUrl        String?
+  pinnedProductId  String?
+  startedAt        DateTime?
+  endedAt          DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  products         ShowProduct[]
+  messages         ChatMessage[]
+  events           ShowEvent[]
+  viewers          ViewerPresence[]
+
+  @@index([shop, status])
+}
+
+// Store products attached to a show (snapshot for display; live price comes from the storefront).
+model ShowProduct {
+  id        String  @id @default(cuid())
+  showId    String
+  show      Show    @relation(fields: [showId], references: [id], onDelete: Cascade)
+  productId String
+  handle    String
+  title     String
+  imageUrl  String?
+  price     String?
+  position  Int     @default(0)
+
+  @@unique([showId, productId])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  showId    String
+  show      Show     @relation(fields: [showId], references: [id], onDelete: Cascade)
+  name      String
+  body      String
+  fromHost  Boolean  @default(false)
+  hidden    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([showId, createdAt])
+}
+
+// view | product_click | add_to_cart
+model ShowEvent {
+  id        String   @id @default(cuid())
+  showId    String
+  show      Show     @relation(fields: [showId], references: [id], onDelete: Cascade)
+  type      String
+  sessionId String
+  productId String?
+  replay    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([showId, type])
+}
+
+// Last time a storefront viewer polled a show, used for the live viewer count.
+model ViewerPresence {
+  showId    String
+  show      Show     @relation(fields: [showId], references: [id], onDelete: Cascade)
+  sessionId String
+  lastSeen  DateTime @default(now())
+
+  @@id([showId, sessionId])
+}
