@@ -2,7 +2,7 @@
 
 client_id = "ec81f2e123c56c2b3f9a8cbe03e19927"
 name = "Stagecart"
-application_url = "https://example.com"
+application_url = "https://stagecart-live.wbify.com"
 embedded = true
 
 [access_scopes]
@@ -26,8 +26,11 @@ api_version = "2027-01"
   topics = [ "app/scopes_update" ]
 
 [auth]
-redirect_urls = [ "https://example.com/api/auth" ]
+redirect_urls = [
+  "https://stagecart-live.wbify.com/auth/callback",
+  "https://stagecart-live.wbify.com/auth/shopify/callback",
+  "https://stagecart-live.wbify.com/api/auth/callback"
+]
 
 [build]
-include_config_on_deploy = true
 automatically_update_urls_on_dev = true
