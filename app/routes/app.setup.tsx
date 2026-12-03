@@ -13,14 +13,21 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     feedHomeLink: editor("index", "video-feed"),
     feedProductLink: editor("product", "video-feed"),
     sliderLink: editor("index", "video-slider"),
+    stripLink: editor("index", "video-strip"),
     homeLink: editor("index", "live-show"),
     productLink: editor("product", "live-show"),
   };
 };
 
 export default function Setup() {
-  const { feedHomeLink, feedProductLink, sliderLink, homeLink, productLink } =
-    useLoaderData<typeof loader>();
+  const {
+    feedHomeLink,
+    feedProductLink,
+    sliderLink,
+    stripLink,
+    homeLink,
+    productLink,
+  } = useLoaderData<typeof loader>();
   return (
     <s-page heading="Setup" inlineSize="base">
       <s-section heading="1. Add videos to your store">
@@ -39,6 +46,19 @@ export default function Setup() {
               </s-button>
               <s-button href={feedProductLink} target="_blank">
                 Add feed to product pages
+              </s-button>
+            </s-stack>
+          </s-stack>
+          <s-divider />
+          <s-stack gap="base">
+            <s-heading>Video strip</s-heading>
+            <s-paragraph>
+              An edge-to-edge row of videos that all play silently and drift
+              slowly across the page. Tapping one opens the full-screen player.
+            </s-paragraph>
+            <s-stack direction="inline" gap="base">
+              <s-button href={stripLink} target="_blank">
+                Add strip to home page
               </s-button>
             </s-stack>
           </s-stack>
@@ -94,8 +114,8 @@ export default function Setup() {
 
       <s-section heading="3. Publish a shoppable video">
         <s-ordered-list>
-          <s-list-item>Add a video and give it a title.</s-list-item>
-          <s-list-item>Choose the video and attach the products it shows.</s-list-item>
+          <s-list-item>Click Add video and pick one of your videos.</s-list-item>
+          <s-list-item>Add the products it shows. Rename it if you like.</s-list-item>
           <s-list-item>Feature a product to show it on top of the video.</s-list-item>
           <s-list-item>Publish. Shoppers can watch, comment and add to cart.</s-list-item>
         </s-ordered-list>

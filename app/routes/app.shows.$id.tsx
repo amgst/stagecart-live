@@ -4,15 +4,16 @@ import type {
   HeadersFunction,
   LoaderFunctionArgs,
 } from "react-router";
-import { redirect, useFetcher, useLoaderData, useNavigate } from "react-router";
+import { redirect, useFetcher, useLoaderData } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { deleteStream } from "../lib/streaming.server";
 import { productStats, statsForShows } from "../lib/shows.server";
-import { checkVideoUrl, type ShopVideo } from "../lib/video.server";
+import { checkVideoUrl, titleFromName } from "../lib/video.server";
 import { StatusBadge } from "../components/LocalTime";
+import { VideoPicker, type PickedVideo } from "../components/VideoPicker";
 
 type PickedProduct = {
   id: string;
@@ -81,22 +82,24 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
   if (params.id === "new") {
     if (intent !== "create") throw new Response("Bad request", { status: 400 });
-    const title = str(form.get("title")).trim();
-    if (!title) return { error: "Give the video a title." };
+    const checked = checkVideoUrl(str(form.get("videoUrl")));
+    if ("error" in checked) return { error: checked.error };
+    const poster = str(form.get("posterUrl"));
     try {
       const show = await db.show.create({
         data: {
           shop: session.shop,
-          title,
-          description: str(form.get("description")).trim(),
+          title: titleFromName(str(form.get("name")) || checked.url),
           provider: "video",
           status: "draft",
+          playbackUrl: checked.url,
+          posterUrl: poster.startsWith("https://") ? poster : null,
         },
       });
       return redirect(`/app/shows/${show.id}`);
     } catch (err) {
       console.error("Could not save video", err);
-      return { error: "Couldn't save. Check the database connection." };
+      return { error: "Couldn't save the video. Please try again." };
     }
   }
 
@@ -202,15 +205,11 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 };
 
 function DetailsForm({
-  intent,
   title,
   description,
-  submitLabel,
 }: {
-  intent: "create" | "save";
   title: string;
   description: string;
-  submitLabel: string;
 }) {
   const fetcher = useFetcher<typeof action>();
 
@@ -219,7 +218,7 @@ function DetailsForm({
     const fd = new FormData(e.currentTarget);
     fetcher.submit(
       {
-        intent,
+        intent: "save",
         title: str(fd.get("title")),
         description: str(fd.get("description")),
       },
@@ -247,7 +246,7 @@ function DetailsForm({
             variant="primary"
             {...(fetcher.state !== "idle" ? { loading: true } : {})}
           >
-            {submitLabel}
+            Save
           </s-button>
         </s-stack>
       </s-stack>
@@ -257,216 +256,96 @@ function DetailsForm({
 
 export default function ShowPage() {
   const data = useLoaderData<typeof loader>();
-  const navigate = useNavigate();
-
-  if (data.isNew) {
-    return (
-      <s-page heading="New shoppable video" inlineSize="small">
-        <s-link slot="breadcrumb-actions" href="/app">Videos</s-link>
-        <s-section>
-          <DetailsForm
-            intent="create"
-            title=""
-            description=""
-            submitLabel="Continue"
-          />
-        </s-section>
-        <s-section heading="What happens next">
-          <s-paragraph>
-            Choose the video, attach the products shoppers can buy, then
-            publish it to your store.
-          </s-paragraph>
-          <s-button variant="tertiary" onClick={() => navigate("/app")}>
-            Cancel
-          </s-button>
-        </s-section>
-      </s-page>
-    );
-  }
-
-  return <ExistingShow />;
+  return data.isNew ? <NewVideo /> : <ExistingShow />;
 }
 
-type VideosResponse = {
-  videos: ShopVideo[];
-  nextCursor: string | null;
-  error?: string;
-};
+/** Step 1: pick the video. Stagecart names it from the file and opens it. */
+function NewVideo() {
+  const fetcher = useFetcher<typeof action>();
+  const shopify = useAppBridge();
+  const pending =
+    fetcher.state !== "idle" ? str(fetcher.formData?.get("videoUrl") ?? null) : null;
+
+  useEffect(() => {
+    const d = fetcher.data;
+    if (d && "error" in d && d.error) shopify.toast.show(d.error, { isError: true });
+  }, [fetcher.data, shopify]);
+
+  const pick = (video: PickedVideo) =>
+    fetcher.submit(
+      { intent: "create", videoUrl: video.url, posterUrl: video.posterUrl, name: video.name },
+      { method: "post" },
+    );
+
+  return (
+    <s-page heading="Add video" inlineSize="large">
+      <s-link slot="breadcrumb-actions" href="/app">Videos</s-link>
+      <s-section>
+        <s-stack gap="large">
+          <s-paragraph color="subdued">
+            Choose a video to make shoppable. Next you&apos;ll add the products
+            it shows and publish it. You can rename it any time.
+          </s-paragraph>
+          <VideoPicker onPick={pick} pendingUrl={pending || null} />
+        </s-stack>
+      </s-section>
+    </s-page>
+  );
+}
 
 function VideoSection({
   videoUrl,
   posterUrl,
-  run,
-  busy,
+  onPick,
+  pendingUrl,
 }: {
   videoUrl: string | null;
   posterUrl: string | null;
-  run: (intent: string, extra?: Record<string, string>) => void;
-  busy: boolean;
+  onPick: (video: PickedVideo) => void;
+  pendingUrl: string | null;
 }) {
-  const library = useFetcher<VideosResponse>();
-  const [browsing, setBrowsing] = useState(!videoUrl);
-  const [link, setLink] = useState("");
-  const [videos, setVideos] = useState<ShopVideo[]>([]);
+  const [changing, setChanging] = useState(false);
 
+  // Close the picker once the new video is saved.
   useEffect(() => {
-    if (browsing && library.state === "idle" && !library.data) {
-      library.load("/app/videos");
-    }
-  }, [browsing, library]);
-
-  useEffect(() => {
-    if (!library.data) return;
-    const page = library.data.videos;
-    setVideos((prev) => {
-      const seen = new Set(prev.map((v) => v.id));
-      return [...prev, ...page.filter((v) => !seen.has(v.id))];
-    });
-  }, [library.data]);
-
-  const loadingLibrary = library.state !== "idle";
+    setChanging(false);
+  }, [videoUrl]);
 
   return (
     <s-section heading="Video">
       <s-stack gap="base">
-        {videoUrl ? (
-          // Merchant preview of their own upload; captions come from the file, if any.
-          // eslint-disable-next-line jsx-a11y/media-has-caption
-          <video
-            key={videoUrl}
-            src={videoUrl}
-            poster={posterUrl ?? undefined}
-            controls
-            preload="metadata"
-            playsInline
-            style={{
-              width: "100%",
-              maxHeight: 420,
-              borderRadius: 8,
-              background: "#000",
-            }}
-          />
-        ) : (
-          <s-box padding="base" background="subdued" borderRadius="base">
-            <s-text>No video yet. Choose one below.</s-text>
-          </s-box>
-        )}
-
-        {videoUrl && !browsing && (
-          <s-stack direction="inline">
-            <s-button onClick={() => setBrowsing(true)}>Change video</s-button>
-          </s-stack>
-        )}
-
-        {browsing && (
-          <s-stack gap="base">
-            <s-stack gap="small-200">
-              <s-heading>From your Shopify files</s-heading>
-              <s-paragraph color="subdued">
-                Upload videos in <s-link href="shopify://admin/content/files" target="_blank">Content › Files</s-link>, then pick one here.
-              </s-paragraph>
-            </s-stack>
-
-            {library.data?.error && (
-              <s-banner tone="warning">{library.data.error}</s-banner>
-            )}
-
-            {videos.length > 0 ? (
-              <s-grid gridTemplateColumns="repeat(auto-fill, minmax(160px, 1fr))" gap="base">
-                {videos.map((v) => (
-                  <s-box key={v.id} border="base" borderRadius="base" padding="small-200">
-                    <s-stack gap="small-200">
-                      {v.posterUrl ? (
-                        <img
-                          src={v.posterUrl}
-                          alt=""
-                          style={{ width: "100%", aspectRatio: "16 / 9", objectFit: "cover", borderRadius: 6, background: "#eee" }}
-                        />
-                      ) : (
-                        <s-box background="subdued" borderRadius="base" minBlockSize="80px" />
-                      )}
-                      <s-text>{v.name}</s-text>
-                      {v.durationSeconds !== null && (
-                        <s-text color="subdued">{formatDuration(v.durationSeconds)}</s-text>
-                      )}
-                      <s-button
-                        variant={v.url === videoUrl ? "secondary" : "primary"}
-                        disabled={busy || v.url === videoUrl}
-                        onClick={() => {
-                          run("video", { videoUrl: v.url, posterUrl: v.posterUrl ?? "" });
-                          setBrowsing(false);
-                        }}
-                      >
-                        {v.url === videoUrl ? "Selected" : "Use this video"}
-                      </s-button>
-                    </s-stack>
-                  </s-box>
-                ))}
-              </s-grid>
-            ) : loadingLibrary ? (
-              <s-spinner accessibilityLabel="Loading videos" />
-            ) : (
-              !library.data?.error && (
-                <s-box padding="base" background="subdued" borderRadius="base">
-                  <s-text>No videos in your Shopify files yet.</s-text>
-                </s-box>
-              )
-            )}
-
-            {library.data?.nextCursor && (
-              <s-stack direction="inline">
-                <s-button
-                  onClick={() =>
-                    library.load(`/app/videos?after=${encodeURIComponent(library.data!.nextCursor!)}`)
-                  }
-                  {...(loadingLibrary ? { loading: true } : {})}
-                >
-                  Load more
-                </s-button>
-              </s-stack>
-            )}
-
-            <s-divider />
-
-            <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="end">
-              <s-url-field
-                label="Or paste a video link"
-                name="videoUrl"
-                value={link}
-                placeholder="https://…/video.mp4"
-                details="A direct link to an .mp4 or .m3u8 file. YouTube and Vimeo page links won't play."
-                onInput={(e: Event) => setLink((e.currentTarget as HTMLInputElement).value)}
-              />
-              <s-button
-                disabled={!link.trim() || busy}
-                onClick={() => {
-                  run("video", { videoUrl: link.trim(), posterUrl: "" });
-                  setLink("");
-                  setBrowsing(false);
-                }}
-              >
-                Use link
-              </s-button>
-            </s-grid>
-
+        {changing || !videoUrl ? (
+          <>
+            <VideoPicker onPick={onPick} currentUrl={videoUrl} pendingUrl={pendingUrl} />
             {videoUrl && (
               <s-stack direction="inline">
-                <s-button variant="tertiary" onClick={() => setBrowsing(false)}>
+                <s-button variant="tertiary" onClick={() => setChanging(false)}>
                   Cancel
                 </s-button>
               </s-stack>
             )}
-          </s-stack>
+          </>
+        ) : (
+          <>
+            {/* Merchant preview of their own upload; captions come from the file, if any. */}
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+            <video
+              key={videoUrl}
+              src={videoUrl}
+              poster={posterUrl ?? undefined}
+              controls
+              preload="metadata"
+              playsInline
+              style={{ width: "100%", maxHeight: 460, borderRadius: 8, background: "#000" }}
+            />
+            <s-stack direction="inline">
+              <s-button onClick={() => setChanging(true)}>Change video</s-button>
+            </s-stack>
+          </>
         )}
       </s-stack>
     </s-section>
   );
-}
-
-function formatDuration(total: number) {
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
 }
 
 function ExistingShow() {
@@ -479,6 +358,10 @@ function ExistingShow() {
   const [hostMessage, setHostMessage] = useState("");
 
   const busy = fetcher.state !== "idle";
+  const savingVideoUrl =
+    busy && fetcher.formData?.get("intent") === "video"
+      ? str(fetcher.formData.get("videoUrl"))
+      : null;
   const run = (intent: string, extra: Record<string, string> = {}) =>
     fetcher.submit({ intent, ...extra }, { method: "post" });
 
@@ -558,31 +441,55 @@ function ExistingShow() {
         </s-banner>
       )}
 
-      <s-section heading="Status">
-        <s-stack gap="base">
-          <s-stack direction="inline" gap="base" alignItems="center">
-            <StatusBadge status={show.status} />
+      {published ? (
+        <s-section heading="Results">
+          <s-stack gap="base">
             <s-text color="subdued">
-              {published
-                ? "Shoppers can watch and shop this video on your store."
-                : show.videoUrl
-                  ? "Only you can see this. Publish it to show it on your store."
-                  : "Choose a video, then publish."}
+              <StatusBadge status={show.status} /> Shoppers can watch and shop
+              this video on your store.
             </s-text>
+            <s-grid gridTemplateColumns="1fr 1fr 1fr" gap="base">
+              <Metric label="Viewers" value={stats.views} />
+              <Metric label="Product clicks" value={stats.clicks} />
+              <Metric label="Add to carts" value={stats.addToCarts} />
+            </s-grid>
           </s-stack>
-          <s-grid gridTemplateColumns="1fr 1fr 1fr" gap="base">
-            <Metric label="Viewers" value={stats.views} />
-            <Metric label="Product clicks" value={stats.clicks} />
-            <Metric label="Add to carts" value={stats.addToCarts} />
-          </s-grid>
-        </s-stack>
-      </s-section>
+        </s-section>
+      ) : (
+        <s-section heading="Get it ready to sell">
+          <s-stack gap="small">
+            <Step done={Boolean(show.videoUrl)} label="Choose the video" />
+            <Step
+              done={products.length > 0}
+              label="Add the products shoppers can buy"
+              action={
+                products.length === 0 ? (
+                  <s-button onClick={pickProducts} icon="product">Add products</s-button>
+                ) : undefined
+              }
+            />
+            <Step
+              done={false}
+              label="Publish it to your store"
+              action={
+                <s-button
+                  variant="primary"
+                  onClick={() => run("publish")}
+                  disabled={busy || !show.videoUrl}
+                >
+                  Publish
+                </s-button>
+              }
+            />
+          </s-stack>
+        </s-section>
+      )}
 
       <VideoSection
         videoUrl={show.videoUrl}
         posterUrl={show.posterUrl}
-        run={run}
-        busy={busy}
+        onPick={(video) => run("video", { videoUrl: video.url, posterUrl: video.posterUrl })}
+        pendingUrl={savingVideoUrl}
       />
 
       <s-section heading="Products">
@@ -693,12 +600,7 @@ function ExistingShow() {
       </s-section>
 
       <s-section slot="aside" heading="Details">
-        <DetailsForm
-          intent="save"
-          title={show.title}
-          description={show.description}
-          submitLabel="Save"
-        />
+        <DetailsForm title={show.title} description={show.description} />
       </s-section>
 
       <s-section slot="aside" heading="Show on your store">
@@ -711,6 +613,24 @@ function ExistingShow() {
         </s-stack>
       </s-section>
     </s-page>
+  );
+}
+
+function Step({
+  done,
+  label,
+  action,
+}: {
+  done: boolean;
+  label: string;
+  action?: JSX.Element;
+}) {
+  return (
+    <s-grid gridTemplateColumns="auto 1fr auto" gap="small" alignItems="center">
+      <s-icon type={done ? "check-circle-filled" : "circle"} tone={done ? "success" : "neutral"} />
+      <s-text color={done ? "subdued" : "base"}>{label}</s-text>
+      {action ?? <span />}
+    </s-grid>
   );
 }
 

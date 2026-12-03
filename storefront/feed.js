@@ -141,7 +141,9 @@
       .then(function (data) {
         self.videos = (data.videos || []).filter(function (v) { return v.playbackUrl; });
         if (!self.videos.length) return self.renderEmpty();
-        if (self.root.dataset.layout === "slider") self.renderSlider();
+        var layout = self.root.dataset.layout;
+        if (layout === "slider") self.renderSlider();
+        else if (layout === "strip") self.renderStrip();
         else self.renderCarousel();
       })
       .catch(function (err) {
@@ -205,6 +207,7 @@
         type: "button",
         class: className,
         role: "listitem",
+        "data-video": String(i),
         "aria-label": video.title,
         onclick: function () { self.open(i, card); },
       },
@@ -331,6 +334,66 @@
     if (this.previews) this.startPreviews();
   };
 
+  /* ---------- Edge-to-edge video strip ---------- */
+
+  Feed.prototype.renderStrip = function () {
+    var self = this;
+    var t = this.t;
+    var data = this.root.dataset;
+    var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var moving = data.autoscroll !== "false" && !reduced;
+    var speed = Math.max(5, Number(data.speed) || 30); // pixels per second
+
+    var build = function () {
+      self.mount.innerHTML = "";
+      var track = el("div", { class: "sst__track", role: "list" });
+      var wrap = el("div", { class: "sst" + (moving ? "" : " sst--static"), "aria-label": data.heading || t.videos, role: "region" }, [track]);
+      self.mount.appendChild(wrap);
+
+      var addSet = function (copy) {
+        return self.videos.map(function (video, i) {
+          var card = self.buildCard(video, i, "scf__card sst__card");
+          if (copy) {
+            // Repeats exist only for the endless loop: keep them out of the tab order.
+            card.setAttribute("aria-hidden", "true");
+            card.tabIndex = -1;
+          }
+          track.appendChild(card);
+          return card;
+        });
+      };
+
+      self.cards = addSet(false);
+      if (moving) {
+        var first = self.cards[0];
+        var gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+        var setWidth = self.cards.length * (first.offsetWidth + gap);
+        // Enough copies to cover the screen while one set scrolls out of view.
+        var copies = Math.max(1, Math.ceil(wrap.clientWidth / setWidth));
+        for (var c = 0; c < copies; c++) self.cards = self.cards.concat(addSet(true));
+        track.style.setProperty("--sst-shift", setWidth + "px");
+        track.style.setProperty("--sst-duration", setWidth / speed + "s");
+      }
+      if (self.previewObserver) self.previewObserver.disconnect();
+      if (self.previews) self.startPreviews();
+    };
+
+    build();
+    if (moving) {
+      // Card sizes change with the screen: rebuild the loop after resizing.
+      var lastWidth = window.innerWidth;
+      var timer = null;
+      window.addEventListener("resize", function () {
+        if (Math.abs(window.innerWidth - lastWidth) < 40) return;
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          lastWidth = window.innerWidth;
+          if (!self.isOpen) build();
+        }, 250);
+      });
+    }
+  };
+
   /** Silent looping previews for cards in view (MP4 only; HLS needs a library). */
   Feed.prototype.startPreviews = function () {
     if (!("IntersectionObserver" in window)) return;
@@ -339,8 +402,7 @@
     var io = new IntersectionObserver(
       function (entries) {
         entries.forEach(function (entry) {
-          var i = Number(entry.target.dataset.index);
-          var video = self.videos[i];
+          var video = self.videos[Number(entry.target.dataset.video)];
           var preview = entry.target.querySelector(".scf__preview");
           if (entry.isIntersecting) {
             if (!preview) {
@@ -356,11 +418,11 @@
           }
         });
       },
-      { threshold: 0.6 },
+      // The strip shows cards cut off at the edges, so play them sooner.
+      { threshold: this.root.dataset.layout === "strip" ? 0.2 : 0.6 },
     );
-    this.cards.forEach(function (card, i) {
-      if (isHls(self.videos[i].playbackUrl)) return;
-      card.dataset.index = String(i);
+    this.cards.forEach(function (card) {
+      if (isHls(self.videos[Number(card.dataset.video)].playbackUrl)) return;
       io.observe(card);
     });
     this.previewObserver = io;
@@ -497,6 +559,7 @@
     this.prevOverflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = "hidden";
     this.modal.hidden = false;
+    this.root.classList.add("scf--playing");
     // Pause card previews while the player is open.
     if (this.cards) {
       this.cards.forEach(function (card) {
@@ -515,6 +578,7 @@
     this.closeSheet();
     this.slides.forEach(function (s) { s.media.pause(); });
     this.modal.hidden = true;
+    this.root.classList.remove("scf--playing");
     document.documentElement.style.overflow = this.prevOverflow || "";
     if (this.opener) this.opener.focus({ preventScroll: true });
     if (this.cards && this.previewObserver) {

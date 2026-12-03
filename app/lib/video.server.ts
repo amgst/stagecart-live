@@ -137,3 +137,17 @@ export function checkVideoUrl(raw: string): { url: string } | { error: string } 
   }
   return { url: url.toString() };
 }
+
+/** A readable title from a file name: "unboxing-cake_carrier.mp4" → "Unboxing cake carrier". */
+export function titleFromName(name: string): string {
+  let base = name.split("?")[0].split("/").pop() || "";
+  try {
+    base = decodeURIComponent(base);
+  } catch {
+    // Not URL-encoded; use as is.
+  }
+  base = base.replace(/\.[a-z0-9]{2,5}$/i, ""); // extension
+  base = base.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!base) return "Untitled video";
+  return (base.charAt(0).toUpperCase() + base.slice(1)).slice(0, 120);
+}

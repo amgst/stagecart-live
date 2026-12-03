@@ -564,3 +564,60 @@
 @media (prefers-reduced-motion: reduce) {
   .scs__track { scroll-behavior: auto; }
 }
+
+/* ---------- Edge-to-edge video strip ---------- */
+
+.scf--strip { max-width: none; padding-left: 0; padding-right: 0; }
+.scf--strip .scf__heading,
+.scf--strip .scf__loading,
+.scf--strip .scf__empty { margin-left: 16px; margin-right: 16px; }
+
+.sst { overflow: hidden; }
+.sst__track {
+  display: flex;
+  gap: var(--sst-gap, 20px);
+  width: max-content;
+  animation: sst-move var(--sst-duration, 40s) linear infinite;
+  will-change: transform;
+}
+@keyframes sst-move {
+  from { transform: translateX(0); }
+  to { transform: translateX(calc(-1 * var(--sst-shift, 0px))); }
+}
+@media (hover: hover) {
+  .sst:hover .sst__track,
+  .sst:focus-within .sst__track { animation-play-state: paused; }
+}
+.scf--playing .sst__track { animation-play-state: paused; }
+
+.sst__track .sst__card {
+  flex: 0 0 var(--sst-w, 240px);
+  width: var(--sst-w, 240px);
+  aspect-ratio: var(--scs-ratio, 9 / 16);
+  scroll-snap-align: none;
+}
+.sst__card .scf__play { opacity: 0; transition: opacity 0.2s ease; }
+.sst__card:hover .scf__play,
+.sst__card:focus-visible .scf__play { opacity: 1; }
+
+/* Not moving: a plain row the shopper can scroll or swipe. */
+.sst--static {
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.sst--static::-webkit-scrollbar { display: none; }
+.sst--static .sst__track { animation: none; padding: 0 var(--sst-gap, 20px); }
+.sst--static .sst__card { scroll-snap-align: start; }
+
+@media (max-width: 749px) {
+  .sst__track .sst__card {
+    flex-basis: min(var(--sst-w, 240px), 44vw);
+    width: min(var(--sst-w, 240px), 44vw);
+  }
+  .sst__track { gap: min(var(--sst-gap, 20px), 10px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sst__track { animation: none; }
+}
