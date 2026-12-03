@@ -4,30 +4,15 @@ import type {
   HeadersFunction,
   LoaderFunctionArgs,
 } from "react-router";
-import {
-  redirect,
-  useFetcher,
-  useLoaderData,
-  useNavigate,
-  useRevalidator,
-} from "react-router";
+import { redirect, useFetcher, useLoaderData, useNavigate } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
-import {
-  activeProvider,
-  completeStream,
-  createStream,
-  deleteStream,
-  getStreamStatus,
-} from "../lib/streaming.server";
-import {
-  liveViewerCount,
-  productStats,
-  statsForShows,
-} from "../lib/shows.server";
-import { LocalTime, StatusBadge } from "../components/LocalTime";
+import { deleteStream } from "../lib/streaming.server";
+import { productStats, statsForShows } from "../lib/shows.server";
+import { checkVideoUrl, type ShopVideo } from "../lib/video.server";
+import { StatusBadge } from "../components/LocalTime";
 
 type PickedProduct = {
   id: string;
@@ -39,8 +24,7 @@ type PickedProduct = {
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  const provider = activeProvider();
-  if (params.id === "new") return { isNew: true as const, provider };
+  if (params.id === "new") return { isNew: true as const };
 
   const show = await db.show.findFirst({
     where: { id: params.id, shop: session.shop },
@@ -49,30 +33,23 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       messages: { orderBy: { createdAt: "desc" }, take: 50 },
     },
   });
-  if (!show) throw new Response("Show not found", { status: 404 });
+  if (!show) throw new Response("Video not found", { status: 404 });
 
-  const [stats, perProduct, liveViewers] = await Promise.all([
+  const [stats, perProduct] = await Promise.all([
     statsForShows([show.id]),
     productStats(show.id),
-    show.status === "live" ? liveViewerCount(show.id) : Promise.resolve(0),
   ]);
 
   return {
     isNew: false as const,
-    provider,
     show: {
       id: show.id,
       title: show.title,
       description: show.description,
       status: show.status,
       provider: show.provider,
-      scheduledAt: show.scheduledAt?.toISOString() ?? null,
-      startedAt: show.startedAt?.toISOString() ?? null,
-      endedAt: show.endedAt?.toISOString() ?? null,
-      ingestUrl: show.ingestUrl,
-      streamKey: show.streamKey,
-      playbackUrl: show.playbackUrl,
-      replayUrl: show.replayUrl,
+      videoUrl: show.playbackUrl,
+      posterUrl: show.posterUrl,
       pinnedProductId: show.pinnedProductId,
     },
     products: show.products.map((p) => ({
@@ -90,10 +67,8 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       body: m.body,
       fromHost: m.fromHost,
       hidden: m.hidden,
-      createdAt: m.createdAt.toISOString(),
     })),
     stats: stats[show.id],
-    liveViewers,
   };
 };
 
@@ -104,63 +79,68 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   const form = await request.formData();
   const intent = str(form.get("intent"));
 
-  const parseSchedule = () => {
-    const iso = str(form.get("scheduledAt"));
-    const d = iso ? new Date(iso) : null;
-    return d && !Number.isNaN(d.getTime()) ? d : null;
-  };
-
   if (params.id === "new") {
     if (intent !== "create") throw new Response("Bad request", { status: 400 });
     const title = str(form.get("title")).trim();
-    if (!title) return { error: "Give the show a title." };
-    let stream;
-    try {
-      stream = await createStream();
-    } catch (err) {
-      console.error("Could not create stream", err);
-      return {
-        error: `Couldn't create the live stream: ${err instanceof Error ? err.message : String(err)}`,
-      };
-    }
-    let showId: string;
+    if (!title) return { error: "Give the video a title." };
     try {
       const show = await db.show.create({
         data: {
           shop: session.shop,
           title,
           description: str(form.get("description")).trim(),
-          scheduledAt: parseSchedule(),
-          ...stream,
+          provider: "video",
+          status: "draft",
         },
       });
-      showId = show.id;
+      return redirect(`/app/shows/${show.id}`);
     } catch (err) {
-      console.error("Could not save show", err);
-      return { error: "Couldn't save the show. Check the database connection." };
+      console.error("Could not save video", err);
+      return { error: "Couldn't save. Check the database connection." };
     }
-    return redirect(`/app/shows/${showId}`);
   }
 
   const show = await db.show.findFirst({
     where: { id: params.id, shop: session.shop },
   });
-  if (!show) throw new Response("Show not found", { status: 404 });
+  if (!show) throw new Response("Video not found", { status: 404 });
   const where = { id: show.id };
 
   switch (intent) {
     case "save": {
       const title = str(form.get("title")).trim();
-      if (!title) return { error: "Give the show a title." };
+      if (!title) return { error: "Give the video a title." };
+      await db.show.update({
+        where,
+        data: { title, description: str(form.get("description")).trim() },
+      });
+      return { ok: "Saved" };
+    }
+    case "video": {
+      const checked = checkVideoUrl(str(form.get("videoUrl")));
+      if ("error" in checked) return { error: checked.error };
+      const poster = str(form.get("posterUrl"));
       await db.show.update({
         where,
         data: {
-          title,
-          description: str(form.get("description")).trim(),
-          scheduledAt: parseSchedule(),
+          provider: "video",
+          playbackUrl: checked.url,
+          posterUrl: poster.startsWith("https://") ? poster : null,
         },
       });
-      return { ok: "Show saved" };
+      return { ok: "Video updated" };
+    }
+    case "publish": {
+      if (!show.playbackUrl) return { error: "Add a video before publishing." };
+      await db.show.update({
+        where,
+        data: { status: "published", startedAt: show.startedAt ?? new Date() },
+      });
+      return { ok: "Published to your store" };
+    }
+    case "unpublish": {
+      await db.show.update({ where, data: { status: "draft" } });
+      return { ok: "Hidden from your store" };
     }
     case "products": {
       const picked = JSON.parse(str(form.get("products")) || "[]") as PickedProduct[];
@@ -193,49 +173,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     case "pin": {
       const productId = str(form.get("productId")) || null;
       await db.show.update({ where, data: { pinnedProductId: productId } });
-      return { ok: productId ? "Product pinned for viewers" : "Product unpinned" };
-    }
-    case "golive": {
-      await db.show.update({
-        where,
-        data: { status: "live", startedAt: new Date(), endedAt: null },
-      });
-      return { ok: "You're live on the storefront" };
-    }
-    case "end": {
-      try {
-        await completeStream(show.provider, show.providerStreamId);
-      } catch (err) {
-        console.warn("Could not complete stream", err);
-      }
-      let replayUrl = show.replayUrl;
-      try {
-        replayUrl = (await getStreamStatus(show.provider, show.providerStreamId)).replayUrl ?? replayUrl;
-      } catch (err) {
-        console.warn("Could not read stream status", err);
-      }
-      await db.show.update({
-        where,
-        data: { status: "ended", endedAt: new Date(), replayUrl },
-      });
-      return { ok: "Show ended. The replay stays shoppable." };
-    }
-    case "sync": {
-      const status = await getStreamStatus(show.provider, show.providerStreamId);
-      if (status.replayUrl) {
-        await db.show.update({ where, data: { replayUrl: status.replayUrl } });
-      }
-      return {
-        ok: status.replayUrl
-          ? "Replay is ready"
-          : `Stream is ${status.state}; no recording yet`,
-      };
-    }
-    case "newStream": {
-      await deleteStream(show.provider, show.providerStreamId);
-      const stream = await createStream();
-      await db.show.update({ where, data: { ...stream, replayUrl: null } });
-      return { ok: "New stream key created" };
+      return { ok: productId ? "Product featured on the video" : "Product unfeatured" };
     }
     case "hostMessage": {
       const body = str(form.get("body")).trim().slice(0, 300);
@@ -244,7 +182,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
           data: { showId: show.id, name: "Host", body, fromHost: true },
         });
       }
-      return { ok: "Message sent" };
+      return { ok: "Comment posted" };
     }
     case "hide": {
       const id = str(form.get("messageId"));
@@ -252,7 +190,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       if (msg) {
         await db.chatMessage.update({ where: { id }, data: { hidden: !msg.hidden } });
       }
-      return { ok: msg?.hidden ? "Message restored" : "Message hidden" };
+      return { ok: msg?.hidden ? "Comment restored" : "Comment hidden" };
     }
     case "delete": {
       await deleteStream(show.provider, show.providerStreamId);
@@ -263,40 +201,18 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   throw new Response("Unknown intent", { status: 400 });
 };
 
-/** Converts the date and time fields to an ISO string in the browser's time zone. */
-function scheduleFromForm(fd: FormData) {
-  const date = str(fd.get("date"));
-  if (!date) return "";
-  const time = str(fd.get("time")) || "00:00";
-  const d = new Date(`${date}T${time.padStart(5, "0")}`);
-  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
-}
-
 function DetailsForm({
   intent,
   title,
   description,
-  scheduledAt,
   submitLabel,
 }: {
   intent: "create" | "save";
   title: string;
   description: string;
-  scheduledAt: string | null;
   submitLabel: string;
 }) {
   const fetcher = useFetcher<typeof action>();
-  const [local, setLocal] = useState<{ date: string; time: string } | null>(null);
-
-  useEffect(() => {
-    if (!scheduledAt) return setLocal({ date: "", time: "" });
-    const d = new Date(scheduledAt);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    setLocal({
-      date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
-      time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
-    });
-  }, [scheduledAt]);
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -306,14 +222,12 @@ function DetailsForm({
         intent,
         title: str(fd.get("title")),
         description: str(fd.get("description")),
-        scheduledAt: scheduleFromForm(fd),
       },
       { method: "post" },
     );
   };
 
   const error = fetcher.data && "error" in fetcher.data ? fetcher.data.error : null;
-  if (!local) return <s-spinner accessibilityLabel="Loading" />;
 
   return (
     <form onSubmit={onSubmit}>
@@ -325,18 +239,8 @@ function DetailsForm({
           name="description"
           value={description}
           rows={3}
-          details="Shown to shoppers under the player."
+          details="Shown to shoppers under the video."
         />
-        <s-grid gridTemplateColumns="1fr 1fr" gap="base">
-          <s-date-field label="Date" name="date" value={local.date} />
-          <s-text-field
-            label="Start time"
-            name="time"
-            value={local.time}
-            placeholder="19:00"
-            details="24-hour time, your time zone"
-          />
-        </s-grid>
         <s-stack direction="inline" gap="base">
           <s-button
             type="submit"
@@ -357,21 +261,20 @@ export default function ShowPage() {
 
   if (data.isNew) {
     return (
-      <s-page heading="Create show" inlineSize="small">
-        <s-link slot="breadcrumb-actions" href="/app">Shows</s-link>
+      <s-page heading="New shoppable video" inlineSize="small">
+        <s-link slot="breadcrumb-actions" href="/app">Videos</s-link>
         <s-section>
           <DetailsForm
             intent="create"
             title=""
             description=""
-            scheduledAt={null}
-            submitLabel="Create show"
+            submitLabel="Continue"
           />
         </s-section>
         <s-section heading="What happens next">
           <s-paragraph>
-            Stagecart creates a stream key for the show. Attach products, then
-            stream from OBS or any RTMP app and press Go live.
+            Choose the video, attach the products shoppers can buy, then
+            publish it to your store.
           </s-paragraph>
           <s-button variant="tertiary" onClick={() => navigate("/app")}>
             Cancel
@@ -384,14 +287,195 @@ export default function ShowPage() {
   return <ExistingShow />;
 }
 
+type VideosResponse = {
+  videos: ShopVideo[];
+  nextCursor: string | null;
+  error?: string;
+};
+
+function VideoSection({
+  videoUrl,
+  posterUrl,
+  run,
+  busy,
+}: {
+  videoUrl: string | null;
+  posterUrl: string | null;
+  run: (intent: string, extra?: Record<string, string>) => void;
+  busy: boolean;
+}) {
+  const library = useFetcher<VideosResponse>();
+  const [browsing, setBrowsing] = useState(!videoUrl);
+  const [link, setLink] = useState("");
+  const [videos, setVideos] = useState<ShopVideo[]>([]);
+
+  useEffect(() => {
+    if (browsing && library.state === "idle" && !library.data) {
+      library.load("/app/videos");
+    }
+  }, [browsing, library]);
+
+  useEffect(() => {
+    if (!library.data) return;
+    const page = library.data.videos;
+    setVideos((prev) => {
+      const seen = new Set(prev.map((v) => v.id));
+      return [...prev, ...page.filter((v) => !seen.has(v.id))];
+    });
+  }, [library.data]);
+
+  const loadingLibrary = library.state !== "idle";
+
+  return (
+    <s-section heading="Video">
+      <s-stack gap="base">
+        {videoUrl ? (
+          // Merchant preview of their own upload; captions come from the file, if any.
+          // eslint-disable-next-line jsx-a11y/media-has-caption
+          <video
+            key={videoUrl}
+            src={videoUrl}
+            poster={posterUrl ?? undefined}
+            controls
+            preload="metadata"
+            playsInline
+            style={{
+              width: "100%",
+              maxHeight: 420,
+              borderRadius: 8,
+              background: "#000",
+            }}
+          />
+        ) : (
+          <s-box padding="base" background="subdued" borderRadius="base">
+            <s-text>No video yet. Choose one below.</s-text>
+          </s-box>
+        )}
+
+        {videoUrl && !browsing && (
+          <s-stack direction="inline">
+            <s-button onClick={() => setBrowsing(true)}>Change video</s-button>
+          </s-stack>
+        )}
+
+        {browsing && (
+          <s-stack gap="base">
+            <s-stack gap="small-200">
+              <s-heading>From your Shopify files</s-heading>
+              <s-paragraph color="subdued">
+                Upload videos in <s-link href="shopify://admin/content/files" target="_blank">Content › Files</s-link>, then pick one here.
+              </s-paragraph>
+            </s-stack>
+
+            {library.data?.error && (
+              <s-banner tone="warning">{library.data.error}</s-banner>
+            )}
+
+            {videos.length > 0 ? (
+              <s-grid gridTemplateColumns="repeat(auto-fill, minmax(160px, 1fr))" gap="base">
+                {videos.map((v) => (
+                  <s-box key={v.id} border="base" borderRadius="base" padding="small-200">
+                    <s-stack gap="small-200">
+                      {v.posterUrl ? (
+                        <img
+                          src={v.posterUrl}
+                          alt=""
+                          style={{ width: "100%", aspectRatio: "16 / 9", objectFit: "cover", borderRadius: 6, background: "#eee" }}
+                        />
+                      ) : (
+                        <s-box background="subdued" borderRadius="base" minBlockSize="80px" />
+                      )}
+                      <s-text>{v.name}</s-text>
+                      {v.durationSeconds !== null && (
+                        <s-text color="subdued">{formatDuration(v.durationSeconds)}</s-text>
+                      )}
+                      <s-button
+                        variant={v.url === videoUrl ? "secondary" : "primary"}
+                        disabled={busy || v.url === videoUrl}
+                        onClick={() => {
+                          run("video", { videoUrl: v.url, posterUrl: v.posterUrl ?? "" });
+                          setBrowsing(false);
+                        }}
+                      >
+                        {v.url === videoUrl ? "Selected" : "Use this video"}
+                      </s-button>
+                    </s-stack>
+                  </s-box>
+                ))}
+              </s-grid>
+            ) : loadingLibrary ? (
+              <s-spinner accessibilityLabel="Loading videos" />
+            ) : (
+              !library.data?.error && (
+                <s-box padding="base" background="subdued" borderRadius="base">
+                  <s-text>No videos in your Shopify files yet.</s-text>
+                </s-box>
+              )
+            )}
+
+            {library.data?.nextCursor && (
+              <s-stack direction="inline">
+                <s-button
+                  onClick={() =>
+                    library.load(`/app/videos?after=${encodeURIComponent(library.data!.nextCursor!)}`)
+                  }
+                  {...(loadingLibrary ? { loading: true } : {})}
+                >
+                  Load more
+                </s-button>
+              </s-stack>
+            )}
+
+            <s-divider />
+
+            <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="end">
+              <s-url-field
+                label="Or paste a video link"
+                name="videoUrl"
+                value={link}
+                placeholder="https://…/video.mp4"
+                details="A direct link to an .mp4 or .m3u8 file. YouTube and Vimeo page links won't play."
+                onInput={(e: Event) => setLink((e.currentTarget as HTMLInputElement).value)}
+              />
+              <s-button
+                disabled={!link.trim() || busy}
+                onClick={() => {
+                  run("video", { videoUrl: link.trim(), posterUrl: "" });
+                  setLink("");
+                  setBrowsing(false);
+                }}
+              >
+                Use link
+              </s-button>
+            </s-grid>
+
+            {videoUrl && (
+              <s-stack direction="inline">
+                <s-button variant="tertiary" onClick={() => setBrowsing(false)}>
+                  Cancel
+                </s-button>
+              </s-stack>
+            )}
+          </s-stack>
+        )}
+      </s-stack>
+    </s-section>
+  );
+}
+
+function formatDuration(total: number) {
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
 function ExistingShow() {
   const data = useLoaderData<typeof loader>();
   if (data.isNew) throw new Error("unreachable");
-  const { show, products, messages, stats, liveViewers, provider } = data;
+  const { show, products, messages, stats } = data;
 
   const shopify = useAppBridge();
   const fetcher = useFetcher<typeof action>();
-  const revalidator = useRevalidator();
   const [hostMessage, setHostMessage] = useState("");
 
   const busy = fetcher.state !== "idle";
@@ -403,15 +487,6 @@ function ExistingShow() {
     if (d && "ok" in d && d.ok) shopify.toast.show(d.ok);
     if (d && "error" in d && d.error) shopify.toast.show(d.error, { isError: true });
   }, [fetcher.data, shopify]);
-
-  // Keep viewer count and chat fresh while the show is live.
-  useEffect(() => {
-    if (show.status !== "live") return;
-    const t = setInterval(() => {
-      if (revalidator.state === "idle") revalidator.revalidate();
-    }, 8000);
-    return () => clearInterval(t);
-  }, [show.status, revalidator]);
 
   const pickProducts = async () => {
     const selection = await shopify.resourcePicker({
@@ -446,39 +521,40 @@ function ExistingShow() {
   };
 
   const confirmDelete = () => {
-    if (window.confirm("Delete this show, its chat and its stats? This can't be undone.")) {
+    if (window.confirm("Delete this video, its comments and its stats? This can't be undone.")) {
       run("delete");
     }
   };
 
+  const published = show.status === "published";
+  const isVideo = show.provider === "video";
+
   return (
     <s-page heading={show.title}>
-      <s-link slot="breadcrumb-actions" href="/app">Shows</s-link>
-      {show.status === "scheduled" && (
-        <s-button slot="primary-action" variant="primary" onClick={() => run("golive")} disabled={busy}>
-          Go live
+      <s-link slot="breadcrumb-actions" href="/app">Videos</s-link>
+      {isVideo && !published && (
+        <s-button
+          slot="primary-action"
+          variant="primary"
+          onClick={() => run("publish")}
+          disabled={busy || !show.videoUrl}
+        >
+          Publish
         </s-button>
       )}
-      {show.status === "live" && (
-        <s-button slot="primary-action" tone="critical" onClick={() => run("end")} disabled={busy}>
-          End show
-        </s-button>
-      )}
-      {show.status === "ended" && (
-        <s-button slot="primary-action" onClick={() => run("sync")} disabled={busy}>
-          Check replay
+      {isVideo && published && (
+        <s-button slot="primary-action" onClick={() => run("unpublish")} disabled={busy}>
+          Unpublish
         </s-button>
       )}
       <s-button slot="secondary-actions" tone="critical" onClick={confirmDelete}>
-        Delete show
+        Delete video
       </s-button>
 
-      {show.provider !== provider && (
-        <s-banner tone="warning" heading="Stream key is out of date">
-          This show was created in {show.provider} mode, but the app now uses {provider}.
-          <s-button slot="secondary-actions" onClick={() => run("newStream")}>
-            Create a new stream key
-          </s-button>
+      {!isVideo && (
+        <s-banner tone="warning" heading="Live show">
+          This was created as a live stream, which isn&apos;t available in this
+          version. Choose a video below to turn it into a shoppable video.
         </s-banner>
       )}
 
@@ -486,34 +562,33 @@ function ExistingShow() {
         <s-stack gap="base">
           <s-stack direction="inline" gap="base" alignItems="center">
             <StatusBadge status={show.status} />
-            {show.status === "live" && (
-              <s-text>{liveViewers} watching now</s-text>
-            )}
-            {show.status === "scheduled" && (
-              <s-text color="subdued">
-                Starts <LocalTime iso={show.scheduledAt} fallback="(no time set)" />
-              </s-text>
-            )}
-            {show.status === "ended" && (
-              <s-text color="subdued">
-                Ended <LocalTime iso={show.endedAt} />
-                {show.replayUrl ? " · replay ready" : " · replay processing"}
-              </s-text>
-            )}
+            <s-text color="subdued">
+              {published
+                ? "Shoppers can watch and shop this video on your store."
+                : show.videoUrl
+                  ? "Only you can see this. Publish it to show it on your store."
+                  : "Choose a video, then publish."}
+            </s-text>
           </s-stack>
-          <s-grid gridTemplateColumns="1fr 1fr 1fr 1fr" gap="base">
+          <s-grid gridTemplateColumns="1fr 1fr 1fr" gap="base">
             <Metric label="Viewers" value={stats.views} />
-            <Metric label="Replay viewers" value={stats.replayViews} />
             <Metric label="Product clicks" value={stats.clicks} />
             <Metric label="Add to carts" value={stats.addToCarts} />
           </s-grid>
         </s-stack>
       </s-section>
 
-      <s-section heading="Featured products">
+      <VideoSection
+        videoUrl={show.videoUrl}
+        posterUrl={show.posterUrl}
+        run={run}
+        busy={busy}
+      />
+
+      <s-section heading="Products">
         <s-stack gap="base">
           <s-paragraph color="subdued">
-            Shoppers see these under the player. Pin one to spotlight it while you talk about it.
+            Shoppers see these under the video. Feature one to show it on top of the video with an Add to cart button.
           </s-paragraph>
           {products.length === 0 ? (
             <s-box padding="base" background="subdued" borderRadius="base">
@@ -536,7 +611,7 @@ function ExistingShow() {
                         <s-stack direction="inline" gap="small" alignItems="center">
                           <s-thumbnail src={p.imageUrl ?? undefined} alt={p.title} size="small" />
                           <s-text>{p.title}</s-text>
-                          {pinned && <s-badge tone="success">Pinned</s-badge>}
+                          {pinned && <s-badge tone="success">Featured</s-badge>}
                         </s-stack>
                       </s-table-cell>
                       <s-table-cell>{p.clicks}</s-table-cell>
@@ -547,7 +622,7 @@ function ExistingShow() {
                             variant="secondary"
                             onClick={() => run("pin", { productId: pinned ? "" : p.id })}
                           >
-                            {pinned ? "Unpin" : "Pin"}
+                            {pinned ? "Unfeature" : "Feature"}
                           </s-button>
                           <s-button
                             variant="tertiary"
@@ -572,11 +647,14 @@ function ExistingShow() {
         </s-stack>
       </s-section>
 
-      <s-section heading="Chat">
+      <s-section heading="Comments">
         <s-stack gap="base">
+          <s-paragraph color="subdued">
+            Shoppers can comment while the video is published. Hide any comment you don&apos;t want shown.
+          </s-paragraph>
           <s-grid gridTemplateColumns="1fr auto" gap="base" alignItems="end">
             <s-text-field
-              label="Message as host"
+              label="Reply as the store"
               name="body"
               value={hostMessage}
               maxLength={300}
@@ -589,11 +667,11 @@ function ExistingShow() {
               }}
               disabled={!hostMessage.trim()}
             >
-              Send
+              Post
             </s-button>
           </s-grid>
           {messages.length === 0 ? (
-            <s-text color="subdued">No messages yet.</s-text>
+            <s-text color="subdued">No comments yet.</s-text>
           ) : (
             <s-stack gap="small-200">
               {messages.map((m) => (
@@ -619,7 +697,6 @@ function ExistingShow() {
           intent="save"
           title={show.title}
           description={show.description}
-          scheduledAt={show.scheduledAt}
           submitLabel="Save"
         />
       </s-section>
@@ -627,31 +704,10 @@ function ExistingShow() {
       <s-section slot="aside" heading="Show on your store">
         <s-stack gap="base">
           <s-paragraph color="subdued">
-            The Live show block plays this show automatically while it's live or next up. To pin the block to this show, paste its ID into the block's Show ID setting.
+            The Shoppable video block shows your most recently published video. To show this one instead, paste its ID into the block&apos;s Video ID setting.
           </s-paragraph>
-          <s-text-field label="Show ID" value={show.id} readOnly />
-          <s-button variant="tertiary" onClick={() => copy(show.id)}>Copy show ID</s-button>
-        </s-stack>
-      </s-section>
-
-      <s-section slot="aside" heading="Stream setup">
-        <s-stack gap="base">
-          {show.provider === "demo" ? (
-            <s-paragraph color="subdued">
-              Demo mode: shoppers see a sample video. Add Mux keys on the Setup page to broadcast for real.
-            </s-paragraph>
-          ) : (
-            <s-paragraph color="subdued">
-              In OBS, open Settings › Stream, choose Custom, and paste these values.
-            </s-paragraph>
-          )}
-          <s-text-field label="Server URL" value={show.ingestUrl ?? ""} readOnly />
-          <s-button variant="tertiary" onClick={() => copy(show.ingestUrl)}>Copy server URL</s-button>
-          <s-password-field label="Stream key" value={show.streamKey ?? ""} readOnly />
-          <s-button variant="tertiary" onClick={() => copy(show.streamKey)}>Copy stream key</s-button>
-          {show.status === "scheduled" && show.provider !== "demo" && (
-            <s-button variant="tertiary" onClick={() => run("newStream")}>Reset stream key</s-button>
-          )}
+          <s-text-field label="Video ID" value={show.id} readOnly />
+          <s-button variant="tertiary" onClick={() => copy(show.id)}>Copy video ID</s-button>
         </s-stack>
       </s-section>
     </s-page>

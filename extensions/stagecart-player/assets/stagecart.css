@@ -50,6 +50,7 @@
   font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   padding: 4px 10px; border-radius: 999px; color: #fff; background: rgba(0, 0, 0, 0.6);
 }
+.stagecart__badge[hidden] { display: none; }
 .stagecart__badge--live { background: var(--sc-accent); }
 .stagecart__badge--live::before {
   content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;

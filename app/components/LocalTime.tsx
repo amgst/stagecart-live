@@ -23,7 +23,8 @@ export function LocalTime({
 }
 
 export function StatusBadge({ status }: { status: string }) {
+  if (status === "published") return <s-badge tone="success">Published</s-badge>;
   if (status === "live") return <s-badge tone="critical">Live</s-badge>;
   if (status === "ended") return <s-badge tone="neutral">Replay</s-badge>;
-  return <s-badge tone="info">Scheduled</s-badge>;
+  return <s-badge tone="info">Draft</s-badge>;
 }

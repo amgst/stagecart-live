@@ -11,11 +11,11 @@ import { loginErrorMessage } from "./error.server";
 import styles from "./styles.module.css";
 
 export const meta: MetaFunction = () => [
-  { title: "Stagecart — Live shopping for Shopify stores" },
+  { title: "Stagecart — Shoppable video for Shopify stores" },
   {
     name: "description",
     content:
-      "Host live video shows inside your Shopify store. Pin products while you stream, chat with viewers, and turn every show into a shoppable replay.",
+      "Turn your product videos into a storefront shopping experience. Attach products, feature one on the video, and let shoppers add to cart without leaving the page.",
   },
 ];
 
@@ -37,47 +37,47 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
 const FEATURES = [
   {
-    title: "Live video on your storefront",
-    body: "A theme block plays your current show, the next scheduled one, or the latest replay. Add it to your home page or product pages from the theme editor.",
+    title: "Video right on your storefront",
+    body: "A theme block plays your latest shoppable video. Add it to your home page or product pages from the theme editor, no code needed.",
   },
   {
-    title: "Pin products as you talk",
-    body: "Attach products to a show, then pin the one you're showing. Viewers see it highlighted and add it to their cart without leaving the video.",
+    title: "Products next to the video",
+    body: "Attach the products a video shows. Shoppers pick a variant and add to cart without leaving the page.",
   },
   {
-    title: "Live chat with a host badge",
-    body: "Shoppers ask questions in real time. Reply as the host, and hide messages you don't want on screen.",
+    title: "Feature a product on the video",
+    body: "Spotlight one product on top of the video with its price and an Add to cart button.",
   },
   {
-    title: "Every show becomes a replay",
-    body: "When you end a show, the recording turns into a shoppable replay with the same product row, so it keeps selling after you go offline.",
+    title: "Comments from shoppers",
+    body: "Shoppers ask questions under the video. Reply as your store, and hide comments you don't want shown.",
   },
   {
-    title: "Stream from tools you know",
-    body: "Go live from OBS, Streamlabs, or any mobile RTMP app using the server URL and stream key each show gives you.",
+    title: "Hosted by Shopify",
+    body: "Upload videos to your Shopify files and pick them in Stagecart. No separate video hosting to pay for.",
   },
   {
-    title: "See what each show sells",
-    body: "Track viewers, product clicks, and add-to-carts for every show and replay, right in your Shopify admin.",
+    title: "See what each video sells",
+    body: "Track viewers, product clicks, and add-to-carts for every video, right in your Shopify admin.",
   },
 ];
 
 const STEPS = [
   {
-    title: "Schedule a show",
-    body: "Pick a time and attach the products you'll feature.",
+    title: "Upload a video",
+    body: "Add it to your Shopify files, or paste a video link.",
   },
   {
-    title: "Go live",
-    body: "Start your encoder, then press Go live in Stagecart.",
+    title: "Attach products",
+    body: "Pick the products the video shows and feature one.",
   },
   {
-    title: "Sell in real time",
-    body: "Pin products and answer chat while viewers shop.",
+    title: "Publish",
+    body: "It appears in the video block on your store.",
   },
   {
-    title: "Keep selling",
-    body: "End the show and it becomes a shoppable replay.",
+    title: "Watch it sell",
+    body: "Shoppers watch, comment, and add to cart.",
   },
 ];
 
@@ -108,16 +108,16 @@ export default function Landing() {
         <section className={styles.hero}>
           <div className={styles.heroCopy}>
             <p className={styles.eyebrow}>
-              <span className={styles.liveDot} aria-hidden="true" /> Live
-              shopping for Shopify
+              <span className={styles.liveDot} aria-hidden="true" /> Shoppable
+              video for Shopify
             </p>
             <h1 className={styles.heroTitle}>
-              Go live. Pin products. <span>Sell while you stream.</span>
+              Your videos, <span>now with an Add to cart button.</span>
             </h1>
             <p className={styles.heroText}>
-              Stagecart puts live video shows inside your Shopify store.
-              Shoppers watch, chat, and add to cart without leaving the page,
-              and every show becomes a shoppable replay.
+              Stagecart puts shoppable videos on your Shopify store. Shoppers
+              watch, see the products in the video, and add them to their cart
+              without leaving the page.
             </p>
             <div className={styles.heroActions}>
               {showForm && (
@@ -136,10 +136,10 @@ export default function Landing() {
 
         <section id="features" className={styles.section}>
           <div className={styles.sectionHead}>
-            <h2>Everything a live show needs, built into your store</h2>
+            <h2>Everything a shoppable video needs, built into your store</h2>
             <p>
-              No separate streaming site and no checkout detours. Your show,
-              your products, and your cart stay in one place.
+              No separate video site and no checkout detours. Your video, your
+              products, and your cart stay in one place.
             </p>
           </div>
           <ul className={styles.featureGrid}>
@@ -155,7 +155,7 @@ export default function Landing() {
         <section id="how-it-works" className={styles.sectionAlt}>
           <div className={styles.sectionInner}>
             <div className={styles.sectionHead}>
-              <h2>From scheduled to sold in four steps</h2>
+              <h2>From upload to sold in four steps</h2>
             </div>
             <ol className={styles.steps}>
               {STEPS.map((step, i) => (
@@ -175,7 +175,7 @@ export default function Landing() {
               <div>
                 <h2>Add Stagecart to your store</h2>
                 <p>
-                  Enter your store's myshopify.com domain to install the app or
+                  Enter your store&apos;s myshopify.com domain to install the app or
                   log in.
                 </p>
               </div>
@@ -215,7 +215,7 @@ export default function Landing() {
           <span className={styles.brandMark} aria-hidden="true" />
           Stagecart
         </span>
-        <span>Live shopping for Shopify stores</span>
+        <span>Shoppable video for Shopify stores</span>
       </footer>
     </div>
   );
@@ -227,10 +227,8 @@ function PlayerMock() {
     <div className={styles.mock} aria-hidden="true">
       <div className={styles.mockVideo}>
         <div className={styles.mockTop}>
-          <span className={styles.liveBadge}>
-            <span className={styles.liveDot} /> LIVE
-          </span>
-          <span className={styles.viewerBadge}>248 watching</span>
+          <span className={styles.liveBadge}>Shop the video</span>
+          <span className={styles.viewerBadge}>1:24 / 2:40</span>
         </div>
 
         <div className={styles.mockChat}>
@@ -238,7 +236,7 @@ function PlayerMock() {
             <b>Maya</b> Does it come in sage?
           </p>
           <p className={styles.mockHost}>
-            <b>Host</b> Yes! Pinning it now
+            <b>Store</b> Yes! Link is right below
           </p>
           <p>
             <b>Jordan</b> Just added two 🙌
@@ -248,7 +246,7 @@ function PlayerMock() {
         <div className={styles.mockPinned}>
           <span className={styles.mockThumb} />
           <span className={styles.mockPinnedText}>
-            <small>Pinned</small>
+            <small>Featured</small>
             <strong>Linen overshirt</strong>
             <span>$68.00</span>
           </span>

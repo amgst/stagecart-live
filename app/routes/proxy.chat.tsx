@@ -1,6 +1,7 @@
 import type { ActionFunctionArgs } from "react-router";
 import db from "../db.server";
 import { clean, json, proxyShop, readBody } from "../lib/proxy.server";
+import { chatOpen } from "../lib/shows.server";
 
 const lastPost = new Map<string, number>();
 
@@ -16,7 +17,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   const show = await db.show.findFirst({ where: { id: showId, shop } });
   if (!show) return json({ error: "Not found" }, 404);
-  if (show.status !== "live") return json({ error: "Chat is closed" }, 409);
+  if (!chatOpen(show.status)) return json({ error: "Chat is closed" }, 409);
 
   const now = Date.now();
   if (now - (lastPost.get(sid) ?? 0) < 2000) {

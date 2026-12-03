@@ -54,7 +54,7 @@
 
 {% schema %}
 {
-  "name": "Live show",
+  "name": "Shoppable video",
   "target": "section",
   "stylesheet": "stagecart.css",
   "javascript": "stagecart.js",
@@ -63,13 +63,13 @@
       "type": "text",
       "id": "heading",
       "label": "Heading",
-      "default": "Live shopping"
+      "default": "Shop the video"
     },
     {
       "type": "text",
       "id": "show_id",
-      "label": "Show ID",
-      "info": "Optional. Copy it from the show page in the Stagecart app. Leave blank to show the live show, then the next scheduled show, then the latest replay."
+      "label": "Video ID",
+      "info": "Optional. Copy it from the video's page in the Stagecart app. Leave blank to show your most recently published video."
     },
     {
       "type": "select",
@@ -84,7 +84,7 @@
     {
       "type": "checkbox",
       "id": "show_chat",
-      "label": "Show live chat",
+      "label": "Show comments",
       "default": true
     },
     {

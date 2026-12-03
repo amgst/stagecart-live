@@ -67,9 +67,17 @@ export async function liveViewerCount(showId: string) {
   });
 }
 
+/** Statuses shoppers can see. "draft" and "scheduled" with no video stay hidden. */
+export const PUBLIC_STATUSES = ["published", "live", "ended"];
+
+/** Comments are open on published videos (and live shows, later). */
+export const chatOpen = (status: string) =>
+  status === "published" || status === "live";
+
 /**
  * Pick the show a storefront block should display when no show is chosen:
- * the live show, else the next scheduled one, else the latest replay.
+ * a live show if there is one, else the most recently published video,
+ * else the latest replay.
  */
 export async function featuredShow(shop: string) {
   const live = await db.show.findFirst({
@@ -77,11 +85,11 @@ export async function featuredShow(shop: string) {
     orderBy: { startedAt: "desc" },
   });
   if (live) return live;
-  const upcoming = await db.show.findFirst({
-    where: { shop, status: "scheduled", scheduledAt: { gte: new Date() } },
-    orderBy: { scheduledAt: "asc" },
+  const published = await db.show.findFirst({
+    where: { shop, status: "published" },
+    orderBy: { startedAt: "desc" },
   });
-  if (upcoming) return upcoming;
+  if (published) return published;
   return db.show.findFirst({
     where: { shop, status: "ended" },
     orderBy: { endedAt: "desc" },
@@ -102,7 +110,7 @@ export function loadShowForStorefront(shop: string, id: string) {
 /** The public JSON the storefront block receives. Never includes stream keys. */
 export function publicShow(show: ShowWithProducts) {
   const playbackUrl =
-    show.status === "live"
+    show.status === "live" || show.status === "published"
       ? show.playbackUrl
       : show.status === "ended"
         ? show.replayUrl ||
@@ -116,6 +124,7 @@ export function publicShow(show: ShowWithProducts) {
     scheduledAt: show.scheduledAt?.toISOString() ?? null,
     startedAt: show.startedAt?.toISOString() ?? null,
     playbackUrl,
+    posterUrl: show.posterUrl,
     pinnedProductId: show.pinnedProductId,
     products: show.products.map((p) => ({
       id: p.productId,

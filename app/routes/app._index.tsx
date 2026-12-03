@@ -4,14 +4,13 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { statsForShows, emptyStats } from "../lib/shows.server";
-import { activeProvider } from "../lib/streaming.server";
-import { LocalTime, StatusBadge } from "../components/LocalTime";
+import { StatusBadge } from "../components/LocalTime";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const shows = await db.show.findMany({
     where: { shop: session.shop },
-    orderBy: [{ scheduledAt: "desc" }, { createdAt: "desc" }],
+    orderBy: { createdAt: "desc" },
     include: { _count: { select: { products: true } } },
   });
   const stats = await statsForShows(shows.map((s) => s.id));
@@ -23,43 +22,36 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   }, emptyStats());
 
   return {
-    provider: activeProvider(),
     totals,
     shows: shows.map((s) => ({
       id: s.id,
       title: s.title,
       status: s.status,
-      scheduledAt: s.scheduledAt?.toISOString() ?? null,
+      posterUrl: s.posterUrl,
+      hasVideo: Boolean(s.playbackUrl) && s.provider === "video",
       productCount: s._count.products,
       stats: stats[s.id],
     })),
   };
 };
 
-export default function ShowsIndex() {
-  const { shows, totals, provider } = useLoaderData<typeof loader>();
+export default function VideosIndex() {
+  const { shows, totals } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
-  const order = { live: 0, scheduled: 1, ended: 2 } as Record<string, number>;
+  const order = { published: 0, live: 0, draft: 1 } as Record<string, number>;
   const sorted = [...shows].sort(
-    (a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3),
+    (a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2),
   );
 
   return (
-    <s-page heading="Live shows">
+    <s-page heading="Shoppable videos">
       <s-button
         slot="primary-action"
         variant="primary"
         onClick={() => navigate("/app/shows/new")}
       >
-        Create show
+        Add video
       </s-button>
-
-      {provider === "demo" && (
-        <s-banner tone="info" heading="Demo streaming mode">
-          No Mux keys are set, so shows play a sample video. Add your Mux keys
-          to stream for real. See <s-link href="/app/setup">Setup</s-link>.
-        </s-banner>
-      )}
 
       <s-section heading="All-time results">
         <s-grid gridTemplateColumns="1fr 1fr 1fr" gap="base">
@@ -69,30 +61,29 @@ export default function ShowsIndex() {
         </s-grid>
       </s-section>
 
-      <s-section padding="none" heading="Shows">
+      <s-section padding="none" heading="Videos">
         {sorted.length === 0 ? (
           <s-box padding="base">
             <s-stack gap="base" alignItems="center">
-              <s-heading>Schedule your first live show</s-heading>
+              <s-heading>Add your first shoppable video</s-heading>
               <s-paragraph>
-                Pick a time, attach the products you will feature, and go live
-                from OBS or any RTMP app. Shoppers watch and buy without
+                Choose a video from your Shopify files, attach the products it
+                shows, and publish it. Shoppers watch and add to cart without
                 leaving your store.
               </s-paragraph>
               <s-button
                 variant="primary"
                 onClick={() => navigate("/app/shows/new")}
               >
-                Create show
+                Add video
               </s-button>
             </s-stack>
           </s-box>
         ) : (
           <s-table>
             <s-table-header-row>
-              <s-table-header listSlot="primary">Show</s-table-header>
+              <s-table-header listSlot="primary">Video</s-table-header>
               <s-table-header listSlot="inline">Status</s-table-header>
-              <s-table-header>Scheduled</s-table-header>
               <s-table-header format="numeric">Products</s-table-header>
               <s-table-header format="numeric">Viewers</s-table-header>
               <s-table-header format="numeric">Clicks</s-table-header>
@@ -102,13 +93,18 @@ export default function ShowsIndex() {
               {sorted.map((show) => (
                 <s-table-row key={show.id}>
                   <s-table-cell>
-                    <s-link href={`/app/shows/${show.id}`}>{show.title}</s-link>
+                    <s-stack direction="inline" gap="small" alignItems="center">
+                      <s-thumbnail
+                        src={show.posterUrl ?? undefined}
+                        alt=""
+                        size="small"
+                      />
+                      <s-link href={`/app/shows/${show.id}`}>{show.title}</s-link>
+                      {!show.hasVideo && <s-text color="subdued">No video yet</s-text>}
+                    </s-stack>
                   </s-table-cell>
                   <s-table-cell>
                     <StatusBadge status={show.status} />
-                  </s-table-cell>
-                  <s-table-cell>
-                    <LocalTime iso={show.scheduledAt} />
                   </s-table-cell>
                   <s-table-cell>{show.productCount}</s-table-cell>
                   <s-table-cell>{show.stats.views}</s-table-cell>

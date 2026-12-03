@@ -1,4 +1,4 @@
-/* Stagecart live show player: video, shoppable products, chat and analytics. */
+/* Stagecart shoppable video player: video, shoppable products, comments and analytics. */
 (function () {
   "use strict";
 
@@ -52,6 +52,19 @@
     if (!url) return null;
     if (url.indexOf("//") === 0) url = "https:" + url;
     return url + (url.indexOf("?") > -1 ? "&" : "?") + "width=" + width;
+  }
+
+  /** Shows where shoppers can comment and the featured product appears. */
+  function isOpen(status) {
+    return status === "published" || status === "live";
+  }
+
+  function isHls(url) {
+    try {
+      return /\.m3u8$/i.test(new URL(url, location.href).pathname);
+    } catch (e) {
+      return /\.m3u8/i.test(url);
+    }
   }
 
   var hlsPromise = null;
@@ -151,6 +164,7 @@
       preload: "metadata",
     });
     this.video.muted = this.autoplay;
+    if (show.posterUrl) this.video.poster = show.posterUrl;
     this.badge = el("span", { class: "stagecart__badge" });
     this.viewers = el("span", { class: "stagecart__viewers" });
     this.overlay = el("div", { class: "stagecart__overlay" });
@@ -268,10 +282,12 @@
 
     this.badge.textContent = state.status === "live" ? t.live : state.status === "ended" ? t.replay : t.upcoming;
     this.badge.className = "stagecart__badge stagecart__badge--" + state.status;
+    // Published videos are on demand: no Live/Replay/Upcoming badge.
+    this.badge.hidden = state.status === "published";
     this.viewers.textContent = state.status === "live" && state.viewers ? state.viewers + " " + t.watching : "";
 
     if (this.chatForm) {
-      var open = state.status === "live";
+      var open = isOpen(state.status);
       this.chatForm.hidden = !open;
       if (!open && !this.chatClosedNote && state.status === "ended") {
         this.chatClosedNote = el("p", { class: "stagecart__chat-closed", text: t.chatClosed });
@@ -339,7 +355,8 @@
         if (p && p.catch) p.catch(function () {});
       }
     };
-    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+    // MP4 and other plain video files play natively.
+    if (!isHls(url) || video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = url;
       start();
       return;
@@ -513,7 +530,7 @@
     var t = this.t;
     var id = this.show.pinnedProductId;
     var entry = id && this.products[id];
-    if (!entry || this.show.status !== "live") {
+    if (!entry || !isOpen(this.show.status)) {
       this.pinned.hidden = true;
       this.pinnedFor = null;
       return;

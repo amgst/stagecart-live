@@ -1,6 +1,11 @@
 import type { LoaderFunctionArgs } from "react-router";
 import db from "../db.server";
-import { liveViewerCount, publicShow, loadShowForStorefront } from "../lib/shows.server";
+import {
+  liveViewerCount,
+  loadShowForStorefront,
+  PUBLIC_STATUSES,
+  publicShow,
+} from "../lib/shows.server";
 import { clean, json, proxyShop } from "../lib/proxy.server";
 
 // GET /apps/stagecart/sync?showId=..&sid=..  Polled by the player every few seconds.
@@ -10,7 +15,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const showId = clean(params.get("showId"), 40);
   const sid = clean(params.get("sid"), 64);
   const show = await loadShowForStorefront(shop, showId);
-  if (!show) return json({ error: "Not found" }, 404);
+  if (!show || !PUBLIC_STATUSES.includes(show.status)) {
+    return json({ error: "Not found" }, 404);
+  }
 
   if (show.status === "live" && sid) {
     await db.viewerPresence.upsert({
