@@ -14,6 +14,7 @@ import { productStats, statsForShows } from "../lib/shows.server";
 import { checkVideoUrl, titleFromName } from "../lib/video.server";
 import { StatusBadge } from "../components/LocalTime";
 import { VideoPicker, type PickedVideo } from "../components/VideoPicker";
+import { DeleteVideoModal, DELETE_MODAL_ID } from "../components/DeleteVideoModal";
 
 type PickedProduct = {
   id: string;
@@ -403,12 +404,6 @@ function ExistingShow() {
     }
   };
 
-  const confirmDelete = () => {
-    if (window.confirm("Delete this video, its comments and its stats? This can't be undone.")) {
-      run("delete");
-    }
-  };
-
   const published = show.status === "published";
   const isVideo = show.provider === "video";
 
@@ -430,9 +425,15 @@ function ExistingShow() {
           Unpublish
         </s-button>
       )}
-      <s-button slot="secondary-actions" tone="critical" onClick={confirmDelete}>
+      <s-button
+        slot="secondary-actions"
+        tone="critical"
+        commandFor={DELETE_MODAL_ID}
+        command="--show"
+      >
         Delete video
       </s-button>
+      <DeleteVideoModal video={{ id: show.id, title: show.title }} />
 
       {!isVideo && (
         <s-banner tone="warning" heading="Live show">

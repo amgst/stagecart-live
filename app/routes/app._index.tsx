@@ -1,10 +1,12 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { useState } from "react";
 import { useLoaderData, useNavigate } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { statsForShows, emptyStats } from "../lib/shows.server";
 import { StatusBadge } from "../components/LocalTime";
+import { DeleteVideoModal, DELETE_MODAL_ID } from "../components/DeleteVideoModal";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -38,6 +40,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export default function VideosIndex() {
   const { shows, totals } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
+  const [toDelete, setToDelete] = useState<{ id: string; title: string } | null>(null);
   const order = { published: 0, live: 0, draft: 1 } as Record<string, number>;
   const sorted = [...shows].sort(
     (a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2),
@@ -88,6 +91,9 @@ export default function VideosIndex() {
               <s-table-header format="numeric">Viewers</s-table-header>
               <s-table-header format="numeric">Clicks</s-table-header>
               <s-table-header format="numeric">Add to carts</s-table-header>
+              <s-table-header>
+                <s-text accessibilityVisibility="exclusive">Actions</s-text>
+              </s-table-header>
             </s-table-header-row>
             <s-table-body>
               {sorted.map((show) => (
@@ -110,12 +116,25 @@ export default function VideosIndex() {
                   <s-table-cell>{show.stats.views}</s-table-cell>
                   <s-table-cell>{show.stats.clicks}</s-table-cell>
                   <s-table-cell>{show.stats.addToCarts}</s-table-cell>
+                  <s-table-cell>
+                    <s-button
+                      variant="tertiary"
+                      tone="critical"
+                      icon="delete"
+                      accessibilityLabel={`Delete ${show.title}`}
+                      commandFor={DELETE_MODAL_ID}
+                      command="--show"
+                      onClick={() => setToDelete({ id: show.id, title: show.title })}
+                    />
+                  </s-table-cell>
                 </s-table-row>
               ))}
             </s-table-body>
           </s-table>
         )}
       </s-section>
+
+      <DeleteVideoModal video={toDelete} />
     </s-page>
   );
 }
