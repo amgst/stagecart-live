@@ -69,10 +69,14 @@
     return widths.map(function (w) { return sized(url, w) + " " + w + "w"; }).join(", ");
   }
 
-  /** Shoppers who asked to save data, or on a slow connection, get posters instead of previews. */
+  /**
+   * Posters instead of previews only for shoppers who turned on data saver or
+   * are on a 2G-class connection. ("3g" is not excluded: browsers report it
+   * for ordinary broadband when servers are far away.)
+   */
   function slowConnection() {
     var c = navigator.connection;
-    return !!c && (c.saveData === true || /(^|-)[23]g$/.test(c.effectiveType || ""));
+    return !!c && (c.saveData === true || /(^|-)2g$/.test(c.effectiveType || ""));
   }
 
   var nativeHls = null;
@@ -473,6 +477,15 @@
       preview.addEventListener("timeupdate", function () {
         if (preview.currentTime >= seconds) preview.currentTime = 0;
       });
+      // If the small preview file fails, use the full video instead.
+      preview.addEventListener("error", function onError() {
+        preview.removeEventListener("error", onError);
+        if (video.playbackUrl && src !== video.playbackUrl && !isHls(video.playbackUrl)) {
+          preview.src = video.playbackUrl;
+          var p = preview.play();
+          if (p && p.catch) p.catch(noop);
+        }
+      });
       preview.src = src;
       card.insertBefore(preview, card.firstChild);
       return preview;
@@ -510,15 +523,19 @@
     this.previewObserver = io;
     this.updatePreviews = update;
 
-    // Let the rest of the page load first.
+    // Let the rest of the page load first, but never wait more than 2.5s:
+    // some stores' scripts hold up the page's load event for a long time.
+    var started = false;
     var begin = function () {
-      setTimeout(function () {
-        if (self.previewObserver !== io) return;
-        self.cards.forEach(function (card) { io.observe(card); });
-      }, 300);
+      if (started || self.previewObserver !== io) return;
+      started = true;
+      self.cards.forEach(function (card) { io.observe(card); });
     };
-    if (document.readyState === "complete") begin();
-    else window.addEventListener("load", begin, { once: true });
+    if (document.readyState === "complete") setTimeout(begin, 300);
+    else {
+      window.addEventListener("load", function () { setTimeout(begin, 300); }, { once: true });
+      setTimeout(begin, 2500);
+    }
   };
 
   /** Loads the streaming library early on browsers that need it. */
