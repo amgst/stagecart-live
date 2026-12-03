@@ -9,8 +9,11 @@ generator client {
 // enough when changing adapters.
 // See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
 datasource db {
-  provider = "sqlite"
-  url      = "file:dev.sqlite"
+  provider  = "postgresql"
+  // Pooled connection string, used by the app at runtime.
+  url       = env("DATABASE_URL")
+  // Direct (unpooled) connection string, used by `prisma migrate`.
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 model Session {
