@@ -25,5 +25,27 @@
     "no_chat": "No comments yet. Be the first!",
     "unmute": "Tap to unmute",
     "options": "Options"
+  },
+  "stagecart_feed": {
+    "loading": "Loading videos…",
+    "videos": "Shoppable videos",
+    "no_videos": "No published videos yet. Publish one in the Stagecart app.",
+    "products": "products",
+    "previous": "Previous video",
+    "next": "Next video",
+    "close": "Close",
+    "cart": "Cart",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "buy": "Buy",
+    "from": "from",
+    "sold_out": "Sold out",
+    "choose_option": "Choose an option",
+    "add_to_cart": "Add to cart",
+    "adding": "Adding…",
+    "added": "Added to your cart",
+    "view_cart": "View cart",
+    "add_error": "Couldn't add this item. Please try again.",
+    "go_to_slide": "Go to slide"
   }
 }

@@ -1,0 +1,211 @@
+{%- liquid
+  assign product_filter = ''
+  if block.settings.only_this_product and product
+    assign product_filter = product.id
+  endif
+  case block.settings.slide_shape
+    when 'square'
+      assign ratio = '1 / 1'
+    when 'tall'
+      assign ratio = '4 / 5'
+    when 'landscape'
+      assign ratio = '16 / 9'
+    else
+      assign ratio = '9 / 16'
+  endcase
+-%}
+<div
+  class="scf{% if block.settings.full_width %} scf--full{% endif %}"
+  data-stagecart-feed
+  data-layout="slider"
+  data-proxy="/apps/stagecart"
+  data-root="{{ routes.root_url }}"
+  data-cart-url="{{ routes.cart_url }}"
+  data-hls-src="{{ 'hls.light.min.js' | asset_url }}"
+  data-product="{{ product_filter }}"
+  data-limit="{{ block.settings.limit }}"
+  data-previews="{{ block.settings.autoplay_previews }}"
+  data-arrows="{{ block.settings.show_arrows }}"
+  data-dots="{{ block.settings.show_dots }}"
+  data-info="{{ block.settings.show_info }}"
+  data-autoplay="{{ block.settings.auto_slide }}"
+  data-speed="{{ block.settings.slide_speed }}"
+  data-heading="{{ block.settings.heading | escape }}"
+  data-design-mode="{{ request.design_mode }}"
+  style="--scf-accent: {{ block.settings.accent_color }}; --scf-radius: {{ block.settings.corner_radius }}px; --scs-per-view: {{ block.settings.slides_desktop }}; --scs-gap: {{ block.settings.gap }}px; --scs-ratio: {{ ratio }};"
+  {{ block.shopify_attributes }}
+>
+  {%- if block.settings.heading != blank -%}
+    <h2 class="scf__heading">{{ block.settings.heading | escape }}</h2>
+  {%- endif -%}
+  <div class="scf__mount" aria-live="polite">
+    <div class="scf__loading">{{ 'stagecart_feed.loading' | t }}</div>
+  </div>
+  <script type="application/json" data-stagecart-i18n>
+    {
+      "videos": {{ 'stagecart_feed.videos' | t | json }},
+      "noVideos": {{ 'stagecart_feed.no_videos' | t | json }},
+      "products": {{ 'stagecart_feed.products' | t | json }},
+      "previous": {{ 'stagecart_feed.previous' | t | json }},
+      "next": {{ 'stagecart_feed.next' | t | json }},
+      "goToSlide": {{ 'stagecart_feed.go_to_slide' | t | json }},
+      "close": {{ 'stagecart_feed.close' | t | json }},
+      "cart": {{ 'stagecart_feed.cart' | t | json }},
+      "mute": {{ 'stagecart_feed.mute' | t | json }},
+      "unmute": {{ 'stagecart_feed.unmute' | t | json }},
+      "buy": {{ 'stagecart_feed.buy' | t | json }},
+      "from": {{ 'stagecart_feed.from' | t | json }},
+      "soldOut": {{ 'stagecart_feed.sold_out' | t | json }},
+      "chooseOption": {{ 'stagecart_feed.choose_option' | t | json }},
+      "addToCart": {{ 'stagecart_feed.add_to_cart' | t | json }},
+      "adding": {{ 'stagecart_feed.adding' | t | json }},
+      "added": {{ 'stagecart_feed.added' | t | json }},
+      "viewCart": {{ 'stagecart_feed.view_cart' | t | json }},
+      "addError": {{ 'stagecart_feed.add_error' | t | json }}
+    }
+  </script>
+</div>
+
+{% schema %}
+{
+  "name": "Shoppable video slider",
+  "target": "section",
+  "stylesheet": "stagecart-feed.css",
+  "javascript": "stagecart-feed.js",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Heading",
+      "default": "Shop our videos"
+    },
+    {
+      "type": "header",
+      "content": "Layout"
+    },
+    {
+      "type": "checkbox",
+      "id": "full_width",
+      "label": "Full width",
+      "default": true
+    },
+    {
+      "type": "range",
+      "id": "slides_desktop",
+      "label": "Slides on desktop",
+      "min": 2,
+      "max": 6,
+      "step": 1,
+      "default": 4,
+      "info": "Tablets show up to 2 and phones show 1."
+    },
+    {
+      "type": "select",
+      "id": "slide_shape",
+      "label": "Slide shape",
+      "options": [
+        { "value": "portrait", "label": "Portrait (9:16)" },
+        { "value": "tall", "label": "Tall (4:5)" },
+        { "value": "square", "label": "Square (1:1)" },
+        { "value": "landscape", "label": "Landscape (16:9)" }
+      ],
+      "default": "portrait"
+    },
+    {
+      "type": "range",
+      "id": "gap",
+      "label": "Space between slides",
+      "min": 0,
+      "max": 32,
+      "step": 2,
+      "unit": "px",
+      "default": 12
+    },
+    {
+      "type": "range",
+      "id": "corner_radius",
+      "label": "Corner radius",
+      "min": 0,
+      "max": 24,
+      "step": 2,
+      "unit": "px",
+      "default": 14
+    },
+    {
+      "type": "header",
+      "content": "Navigation"
+    },
+    {
+      "type": "checkbox",
+      "id": "show_arrows",
+      "label": "Show arrows",
+      "default": true,
+      "info": "Arrows show on desktop. Phones swipe."
+    },
+    {
+      "type": "checkbox",
+      "id": "show_dots",
+      "label": "Show dots",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "auto_slide",
+      "label": "Auto-slide",
+      "default": false,
+      "info": "Pauses while shoppers hover, touch or watch."
+    },
+    {
+      "type": "range",
+      "id": "slide_speed",
+      "label": "Seconds per slide",
+      "min": 2,
+      "max": 10,
+      "step": 1,
+      "unit": "s",
+      "default": 5
+    },
+    {
+      "type": "header",
+      "content": "Slides"
+    },
+    {
+      "type": "checkbox",
+      "id": "autoplay_previews",
+      "label": "Play silent previews",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "show_info",
+      "label": "Show title and products on slides",
+      "default": true
+    },
+    {
+      "type": "color",
+      "id": "accent_color",
+      "label": "Button color",
+      "default": "#E8364F"
+    },
+    {
+      "type": "header",
+      "content": "Videos"
+    },
+    {
+      "type": "checkbox",
+      "id": "only_this_product",
+      "label": "On product pages, only show videos with this product",
+      "default": true
+    },
+    {
+      "type": "range",
+      "id": "limit",
+      "label": "Videos to show",
+      "min": 2,
+      "max": 30,
+      "step": 1,
+      "default": 12
+    }
+  ]
+}
+{% endschema %}

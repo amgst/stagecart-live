@@ -20,7 +20,7 @@
     "vite": "vite",
     "typecheck": "react-router typegen && tsc --noEmit",
     "vendor:hls": "node -e \"const fs=require('fs');fs.writeFileSync('extensions/stagecart-player/assets/hls.light.min.js',fs.readFileSync('node_modules/hls.js/dist/hls.light.min.js','utf8').replace(/\\n?\\/\\/# sourceMappingURL=.*$/,''))\"",
-    "build:player": "esbuild storefront/stagecart.js --minify --target=es2018 --outfile=extensions/stagecart-player/assets/stagecart.js"
+    "build:player": "esbuild storefront/stagecart.js --minify --target=es2018 --outfile=extensions/stagecart-player/assets/stagecart.js && esbuild storefront/feed.js --minify --target=es2018 --outfile=extensions/stagecart-player/assets/stagecart-feed.js"
   },
   "type": "module",
   "engines": {

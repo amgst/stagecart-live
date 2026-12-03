@@ -704,7 +704,7 @@ function ExistingShow() {
       <s-section slot="aside" heading="Show on your store">
         <s-stack gap="base">
           <s-paragraph color="subdued">
-            The Shoppable video block shows your most recently published video. To show this one instead, paste its ID into the block&apos;s Video ID setting.
+            Published videos appear in the Shoppable video feed block automatically. The single-video block shows the newest one; to show this one instead, paste its ID into that block&apos;s Video ID setting.
           </s-paragraph>
           <s-text-field label="Video ID" value={show.id} readOnly />
           <s-button variant="tertiary" onClick={() => copy(show.id)}>Copy video ID</s-button>

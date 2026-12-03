@@ -1,10 +1,10 @@
 .stagecart {
   --sc-accent: #e8364f;
   --sc-radius: 12px;
-  --sc-fg: rgb(var(--color-foreground, 18 18 18));
-  --sc-muted: rgba(var(--color-foreground, 18 18 18), 0.65);
-  --sc-line: rgba(var(--color-foreground, 18 18 18), 0.12);
-  --sc-surface: rgba(var(--color-foreground, 18 18 18), 0.04);
+  --sc-fg: rgb(var(--color-foreground, 18, 18, 18));
+  --sc-muted: rgba(var(--color-foreground, 18, 18, 18), 0.65);
+  --sc-line: rgba(var(--color-foreground, 18, 18, 18), 0.12);
+  --sc-surface: rgba(var(--color-foreground, 18, 18, 18), 0.04);
   color: var(--sc-fg);
   margin: 0 auto;
   max-width: 1200px;
