@@ -517,6 +517,14 @@
   scroll-snap-align: start;
 }
 .scs__slide .scf__card-title { font-size: 16px; }
+/* Never taller than the screen, even with one big slide on desktop. */
+.scs__track .scs__slide { max-height: 80vh; max-height: 80svh; }
+/* Fewer videos than fit in a row: center them instead of leaving a gap. */
+.scs--fits .scs__track { justify-content: center; }
+/* One slide on a wide screen: a 16:9 banner with the whole video visible. */
+.scs--banner .scs__track .scs__slide { aspect-ratio: 16 / 9; background: #000; }
+.scs--banner .scf__poster,
+.scs--banner .scf__preview { object-fit: contain; }
 
 .scs .scf__arrow { width: 44px; height: 44px; margin-top: -22px; }
 .scs .scf__arrow--prev { left: 16px; }

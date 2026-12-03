@@ -261,6 +261,7 @@
     var showArrows = data.arrows !== "false";
     var showDots = data.dots !== "false";
     var dots = el("div", { class: "scs__dots" });
+    var wrapEl = null;
 
     var renderDots = function () {
       var count = pages();
@@ -278,6 +279,11 @@
         else dot.removeAttribute("aria-current");
       });
       var single = count <= 1;
+      if (wrapEl) {
+        wrapEl.classList.toggle("scs--fits", single);
+        // One slide across a wide screen: show it as an uncropped video banner.
+        wrapEl.classList.toggle("scs--banner", perView() === 1 && track.clientWidth >= 750);
+      }
       dots.hidden = !showDots || single;
       prev.hidden = !showArrows || single;
       next.hidden = !showArrows || single;
@@ -293,9 +299,8 @@
     }, { passive: true });
     window.addEventListener("resize", renderDots);
 
-    this.mount.appendChild(
-      el("div", { class: "scs", role: "region", "aria-roledescription": "carousel", "aria-label": data.heading || t.videos }, [track, prev, next]),
-    );
+    wrapEl = el("div", { class: "scs", role: "region", "aria-roledescription": "carousel", "aria-label": data.heading || t.videos }, [track, prev, next]);
+    this.mount.appendChild(wrapEl);
     this.mount.appendChild(dots);
     renderDots();
 
