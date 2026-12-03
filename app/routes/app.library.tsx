@@ -3,7 +3,7 @@ import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { listShopVideos } from "../lib/video.server";
 
-// GET /app/videos?after=<cursor>[&hidden=1]  Videos uploaded to Shopify Files,
+// GET /app/library?after=<cursor>[&hidden=1]  Videos uploaded to Shopify Files,
 // for the video picker. Videos the merchant hid are left out, unless hidden=1,
 // which lists only those.
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -33,7 +33,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   }
 };
 
-// POST /app/videos  { intent: "hide" | "unhide", fileId }  Hides a video from the picker.
+// POST /app/library  { intent: "hide" | "unhide", fileId }  Hides a video from the picker.
 // The file itself stays in Shopify.
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);

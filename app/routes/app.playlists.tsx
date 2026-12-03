@@ -122,7 +122,7 @@ export default function Playlists() {
 
   return (
     <s-page heading="Playlists">
-      <s-link slot="breadcrumb-actions" href="/app">Videos</s-link>
+      <s-link slot="breadcrumb-actions" href="/app/videos">Videos</s-link>
 
       <s-section heading="New playlist">
         <form onSubmit={create}>

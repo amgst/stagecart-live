@@ -16,7 +16,7 @@ export function DeleteVideoModal({
   onDeleted,
 }: {
   videos: { id: string; title: string }[];
-  redirectTo?: "/app";
+  redirectTo?: "/app/videos";
   onDeleted?: () => void;
 }) {
   const fetcher = useFetcher();
@@ -41,7 +41,7 @@ export function DeleteVideoModal({
         ids: JSON.stringify(videos.map((v) => v.id)),
         redirectTo: redirectTo ?? "",
       },
-      { method: "post", action: "/app?index" },
+      { method: "post", action: "/app/videos" },
     );
   };
 

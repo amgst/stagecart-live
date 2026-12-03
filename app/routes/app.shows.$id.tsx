@@ -287,7 +287,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     case "delete": {
       await deleteStream(show.provider, show.providerStreamId);
       await db.show.delete({ where });
-      return redirect("/app");
+      return redirect("/app/videos");
     }
   }
   throw new Response("Unknown intent", { status: 400 });
@@ -386,7 +386,7 @@ function NewVideo() {
 
   return (
     <s-page heading="Add video" inlineSize="large">
-      <s-link slot="breadcrumb-actions" href="/app">Videos</s-link>
+      <s-link slot="breadcrumb-actions" href="/app/videos">Videos</s-link>
       <s-section>
         <s-stack gap="large">
           <s-paragraph color="subdued">
@@ -570,7 +570,7 @@ function ExistingShow() {
 
   return (
     <s-page heading={show.title}>
-      <s-link slot="breadcrumb-actions" href="/app">Videos</s-link>
+      <s-link slot="breadcrumb-actions" href="/app/videos">Videos</s-link>
       {isVideo && !published && (
         <s-button
           slot="primary-action"
@@ -605,7 +605,7 @@ function ExistingShow() {
       >
         Delete video
       </s-button>
-      <DeleteVideoModal videos={[{ id: show.id, title: show.title }]} redirectTo="/app" />
+      <DeleteVideoModal videos={[{ id: show.id, title: show.title }]} redirectTo="/app/videos" />
       <ScheduleModal
         current={show.publishAt}
         onSchedule={(iso) => run("schedule", { publishAt: iso })}

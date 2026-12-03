@@ -47,11 +47,11 @@ export function VideoPicker({
   const [hiddenCount, setHiddenCount] = useState(0);
   const loading = library.state !== "idle";
   const busy = pendingUrl !== null;
-  const base = showHidden ? "/app/videos?hidden=1" : "/app/videos";
+  const base = showHidden ? "/app/library?hidden=1" : "/app/library";
 
   const refresh = (hidden = showHidden) => {
     setVideos([]);
-    library.load(hidden ? "/app/videos?hidden=1" : "/app/videos");
+    library.load(hidden ? "/app/library?hidden=1" : "/app/library");
   };
 
   const switchHidden = (hidden: boolean) => {
@@ -66,12 +66,12 @@ export function VideoPicker({
     setHiddenCount((n) => Math.max(0, n + (hide ? 1 : -1)));
     hider.submit(
       { intent: hide ? "hide" : "unhide", fileId: video.id },
-      { method: "post", action: "/app/videos" },
+      { method: "post", action: "/app/library" },
     );
   };
 
   useEffect(() => {
-    if (library.state === "idle" && !library.data) library.load("/app/videos");
+    if (library.state === "idle" && !library.data) library.load("/app/library");
   }, [library]);
 
   useEffect(() => {

@@ -10,10 +10,9 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { deleteStream } from "../lib/streaming.server";
-import { upgradeVideoSources } from "../lib/video.server";
+import { upgradeOutdatedVideos } from "../lib/upgrade.server";
 import {
   displayStatus,
-  emptyStats,
   statsForShows,
   storefrontOrder,
 } from "../lib/shows.server";
@@ -23,22 +22,7 @@ import { DeleteVideoModal, DELETE_MODAL_ID } from "../components/DeleteVideoModa
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
 
-  // One-time upgrade of videos added before previews and adaptive streaming.
-  const outdated = await db.show.findMany({
-    where: { shop: session.shop, provider: "video", playbackUrl: { not: null }, previewUrl: null },
-    select: { id: true, playbackUrl: true },
-  });
-  if (outdated.length) {
-    try {
-      await upgradeVideoSources(
-        admin.graphql,
-        outdated.map((s) => ({ id: s.id, playbackUrl: s.playbackUrl! })),
-        (id, data) => db.show.update({ where: { id }, data }),
-      );
-    } catch (err) {
-      console.error("Could not upgrade video sources", err);
-    }
-  }
+  await upgradeOutdatedVideos(admin.graphql, session.shop);
 
   const shows = await db.show.findMany({
     where: { shop: session.shop },
@@ -46,15 +30,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     include: { _count: { select: { products: true } } },
   });
   const stats = await statsForShows(shows.map((s) => s.id));
-  const totals = Object.values(stats).reduce((acc, s) => {
-    acc.views += s.views;
-    acc.clicks += s.clicks;
-    acc.addToCarts += s.addToCarts;
-    return acc;
-  }, emptyStats());
 
   return {
-    totals,
     shows: shows.map((s) => ({
       id: s.id,
       title: s.title,
@@ -190,7 +167,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       });
       for (const s of shows) await deleteStream(s.provider, s.providerStreamId);
       const { count } = await db.show.deleteMany({ where });
-      if (str(form.get("redirectTo")) === "/app") return redirect("/app");
+      if (str(form.get("redirectTo")) === "/app/videos") return redirect("/app/videos");
       return { ok: `Deleted ${plural(count)}` };
     }
   }
@@ -219,8 +196,8 @@ function useResultToast(state: string, data: Result | undefined) {
   }, [state, data, shopify]);
 }
 
-export default function VideosIndex() {
-  const { shows, totals } = useLoaderData<typeof loader>();
+export default function VideosPage() {
+  const { shows } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const bulk = useFetcher<Result>();
   useResultToast(bulk.state, bulk.data);
@@ -267,7 +244,7 @@ export default function VideosIndex() {
   const canReorder = filter === "all" && !query.trim();
 
   return (
-    <s-page heading="Shoppable videos">
+    <s-page heading="Videos">
       <s-button
         slot="primary-action"
         variant="primary"
@@ -278,15 +255,6 @@ export default function VideosIndex() {
       <s-button slot="secondary-actions" onClick={() => navigate("/app/playlists")}>
         Playlists
       </s-button>
-
-      <s-section heading="All-time results">
-        <s-grid gridTemplateColumns="1fr 1fr 1fr 1fr" gap="base">
-          <Metric label="Viewers" value={totals.views.toLocaleString()} />
-          <Metric label="Product clicks" value={totals.clicks.toLocaleString()} />
-          <Metric label="Add to carts" value={totals.addToCarts.toLocaleString()} />
-          <Metric label="Conversion" value={conversion(totals.views, totals.addToCarts)} />
-        </s-grid>
-      </s-section>
 
       <s-section padding="none" heading="Videos">
         {shows.length === 0 ? (
@@ -546,17 +514,6 @@ function PublishToggle({ show }: { show: Row }) {
 function conversion(views: number, addToCarts: number) {
   if (!views) return "—";
   return `${((addToCarts / views) * 100).toFixed(1)}%`;
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <s-box padding="base" background="subdued" borderRadius="base">
-      <s-stack gap="small-200">
-        <s-text color="subdued">{label}</s-text>
-        <s-heading>{value}</s-heading>
-      </s-stack>
-    </s-box>
-  );
 }
 
 export const headers: HeadersFunction = (headersArgs) => {
