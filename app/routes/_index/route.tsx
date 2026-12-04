@@ -1,12 +1,5 @@
-import type {
-  ActionFunctionArgs,
-  LoaderFunctionArgs,
-  MetaFunction,
-} from "react-router";
-import { redirect, Form, useActionData, useLoaderData } from "react-router";
-
-import { login } from "../../shopify.server";
-import { loginErrorMessage } from "./error.server";
+import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import { redirect } from "react-router";
 
 import styles from "./styles.module.css";
 
@@ -26,13 +19,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     throw redirect(`/app?${url.searchParams.toString()}`);
   }
 
-  return { showForm: Boolean(login) };
-};
-
-export const action = async ({ request }: ActionFunctionArgs) => {
-  const errors = loginErrorMessage(await login(request));
-
-  return { errors };
+  // No shop-domain form: App Store apps are installed from Shopify only.
+  return null;
 };
 
 const FEATURES = [
@@ -82,10 +70,6 @@ const STEPS = [
 ];
 
 export default function Landing() {
-  const { showForm } = useLoaderData<typeof loader>();
-  const actionData = useActionData<typeof action>();
-  const errors = actionData?.errors;
-
   return (
     <div className={styles.page}>
       <header className={styles.nav}>
@@ -96,11 +80,6 @@ export default function Landing() {
         <nav className={styles.navLinks} aria-label="Main">
           <a href="#features">Features</a>
           <a href="#how-it-works">How it works</a>
-          {showForm && (
-            <a href="#get-started" className={styles.navCta}>
-              Get started
-            </a>
-          )}
         </nav>
       </header>
 
@@ -120,11 +99,6 @@ export default function Landing() {
               without leaving the page.
             </p>
             <div className={styles.heroActions}>
-              {showForm && (
-                <a href="#get-started" className={styles.buttonPrimary}>
-                  Add to your store
-                </a>
-              )}
               <a href="#how-it-works" className={styles.buttonGhost}>
                 See how it works
               </a>
@@ -169,45 +143,6 @@ export default function Landing() {
           </div>
         </section>
 
-        {showForm && (
-          <section id="get-started" className={styles.section}>
-            <div className={styles.ctaCard}>
-              <div>
-                <h2>Add Stagecart to your store</h2>
-                <p>
-                  Enter your store&apos;s myshopify.com domain to install the app or
-                  log in.
-                </p>
-              </div>
-              <Form className={styles.form} method="post">
-                <label className={styles.label} htmlFor="shop">
-                  Shop domain
-                </label>
-                <div className={styles.formRow}>
-                  <input
-                    id="shop"
-                    className={styles.input}
-                    type="text"
-                    name="shop"
-                    placeholder="your-store.myshopify.com"
-                    autoComplete="off"
-                    aria-invalid={errors?.shop ? true : undefined}
-                    aria-describedby="shop-help"
-                  />
-                  <button className={styles.buttonPrimary} type="submit">
-                    Continue
-                  </button>
-                </div>
-                <span
-                  id="shop-help"
-                  className={errors?.shop ? styles.error : styles.help}
-                >
-                  {errors?.shop ?? "For example: my-store.myshopify.com"}
-                </span>
-              </Form>
-            </div>
-          </section>
-        )}
       </main>
 
       <footer className={styles.footer}>
